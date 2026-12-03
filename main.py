@@ -3237,7 +3237,7 @@ exp(){
   });
  }
  return h+'</div>'
-}
+},
 boss(){
  let b=S.eg.boss,h='<div class="card"><h3>🐉 '+esc(b.name)+' (этап '+b.stage+')</h3>';
  h+=b.alive?'<p>❤️ HP: <b>'+b.hp+'</b> / '+b.max+'</p><p class="tag">Твой урон: '+b.my_dmg+'</p>':'<p class="tag">Босс повержен! Новый выйдет через '+b.next_in_min+' мин</p>';
