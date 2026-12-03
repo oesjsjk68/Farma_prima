@@ -40,10 +40,33 @@
 #     35% бесплатное зелье. Награды растут с уровнем и локацией.
 #   • 🧪 Зелья (12 видов): монеты / опыт / руда / удача, множители
 #     ×2, ×5 и ×10, действуют 15–20 минут, покупаются в один тап.
+#  ЭНДГЕЙМ v3 (эндгейм-контент для прокачки):
+#   • 🐉 Мировой босс: один на всю игру, 6 этапов с растущим HP (×1,6
+#     за этап). Атака раз в 2 мин, урон = кирка × уровень × артефакты ×
+#     питомцы. Победа: топ-3 по урону делят 65% фонда (50/30/20%),
+#     остальные участники — долю. Потом 30 мин тишины и новый босс.
+#     Топ урона виден всем: /босс.
+#   • 🔨 Кузница: 12 артефактов (💍…🌟) из мифрила, алмазов и рубинов
+#     + монеты. Постоянные пассивы: до +30% к монетам, добыче, опыту,
+#     удаче и урону по боссу. Бонусы складываются с зельями и
+#     персонажами.
+#   • 🐾 Питомцы: 8 зверей из яйца за 50 000 монет (хомяк и черепаха
+#     частые, дракончик и небесный змей — редкие). Кормление качает
+#     до ур. 20, бонус растёт с уровнем. Работают все одновременно.
+#   • 🗼 Башня глубин: бесконечные этажи (сила ×1,35 за этаж). Шанс
+#     победы зависит от твоей силы. Победа: монеты, опыт, шанс 35%
+#     на редкую руду. Провал = минус 2 этажа. Цена: 1 заряд + кулдаун
+#     10 мин.
+#   • 🏆 Достижения: 17 штук от «Первой тысячи» до «Грозы владык»
+#     (1 000 000 урона боссам). Проверяются автоматически.
+#   • 🔥 Ежедневный стрик: награда растёт с серией (до 8000 монет),
+#     пропуск дня сжигает серию.
+#   • Пассивы эндгейма влияют на копку, продажу и урон; блок эндгейма
+#     есть в профиле. Веб-вкладки: Босс, Кузня, Питомцы, Башня.
 #  ИНТЕРФЕЙС:
 #   • Бот: reply-клавиатуры, слэш-команды на русском, справка /команды,
 #     картинки из папки images/ (персонажи, шахты, джекпот и т.д.).
-#   • Веб-панель (11 вкладок): Добыча, Рюкзак, Шахты, Магазин, Банк,
+#   • Веб-панель (15 вкладок): Добыча, Рюкзак, Шахты, Магазин, Банк,
 #     Зелья, Поход, Авто, Задания, Топ, Профиль — всё то же, что в боте:
 #     копка с обвалами и сокровищницами, банк, зелья, экспедиции,
 #     скип времени, рулетка, кейс, промокод, перевод монет.
@@ -3147,6 +3170,7 @@ function doBank(a){act('bank',{action:a})}
 function doPot(i){act('potion',{idx:i})}
 function doExp(a,t){act('expedition',t?{action:'start',tier:t}:{action:a})}
 function doSkip(){act('skip',{})}
+function doD3(a,arg){act('d3',arg!==undefined?{action:a,idx:arg}:{action:a})}
 document.addEventListener('click',function(e){
  const t=e.target;
  let c=t.closest('[data-act]');if(c){SND.click();act(c.dataset.act);return}
@@ -3156,7 +3180,7 @@ document.addEventListener('click',function(e){
  if(t.closest('[data-close]')){closeModal();return}
  let tb=t.closest('[data-tab]');if(tb){cur=tb.dataset.tab;SND.click();draw();return}
 });
-const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
+const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
 const PAGES={
 home(){
  let h='';
@@ -3289,6 +3313,35 @@ exp(){
  }
  return h+'</div>'
 }
+boss(){
+ let b=S.eg.boss,h='<div class="card"><h3>🐉 '+esc(b.name)+' (этап '+b.stage+')</h3>';
+ h+=b.alive?'<p>❤️ HP: <b>'+b.hp+'</b> / '+b.max+'</p><p class="tag">Твой урон: '+b.my_dmg+'</p>':'<p class="tag">Босс повержен! Новый выйдет через '+b.next_in_min+' мин</p>';
+ if(b.alive)h+='<button class="btn g" onclick="doD3(\'boss_attack\')">⚔️ Атаковать'+(b.cd?' (жди '+b.cd+' сек)':'')+'</button>';
+ h+='<div class="card" style="margin-top:10px"><h3>🏆 Топ урона</h3>'+(b.top.map((t,i)=>'<p>'+['🥇','🥈','🥉','▫️','▫️'][i]+' '+esc(t[0])+' — '+t[1]+'</p>').join('')||'<p class="tag">пока никто не бил</p>')+'</div>';
+ return h+'</div>'
+},
+forge(){
+ let h='<div class="card"><h3>🔨 Кузница</h3><p class="tag">Пассивы: '+((Object.entries(S.eg.passives).filter(e=>e[1]>0).map(e=>'+'+e[1]+'% '+e[0]).join(', '))||'пока нет')+'</p></div>';
+ S.eg.artifacts.forEach(a=>{
+  h+='<div class="item"><div class="ph">'+a.icon+'</div><div class="nm"><b>'+esc(a.name)+'</b><small>нужно '+a.lvl+' ур. • '+a.cost_coins+' монет • '+Object.entries(a.cost_ores||{}).map(e=>e[1]+' '+e[0]).join(', ')+' • '+Object.entries(a.bonus).map(e=>'+'+e[1]+'% '+e[0]).join(', ')+'</small></div>'+(a.owned?'<span class="tag">✅</span>':(a.can?'<button class="btn g" style="width:auto;padding:8px 12px;margin:0" onclick="doD3(\'forge\','+a.idx+')">Ковать</button>':'<span class="tag">🔒</span>'))+'</div>';
+ });
+ return h
+},
+pets(){
+ let h='<div class="card"><h3>🐾 Питомцы</h3><button class="btn g" onclick="doD3(\'pet_egg\')">🥚 Открыть яйцо (50 000)</button></div>';
+ if(!S.eg.pets.length)return h+'<div class="card"><p class="tag">Питомцев нет — попробуй яйцо!</p></div>';
+ S.eg.pets.forEach(p=>{
+  h+='<div class="item"><div class="ph">'+p.icon+'</div><div class="nm"><b>'+esc(p.name)+' ур. '+p.level+'</b><small>+'+p.bonus+'% '+p.stat+' • корм '+p.feed_cost+'</small></div><button class="btn b" style="width:auto;padding:8px 12px;margin:0" onclick="doD3(\'pet_feed\','+p.id+')">🍖</button></div>';
+ });
+ return h
+},
+tower(){
+ let t=S.eg.tower,h='<div class="card"><h3>🗼 Башня глубин</h3><p>Этаж: <b>'+t.floor+'</b> • твоя сила: <b>'+t.power+'</b></p><p class="tag">Победа = монеты + опыт + шанс 35% на редкую руду. Провал = минус 2 этажа!</p>';
+ h+=t.cd>0?'<p class="tag">⏳ Жди '+Math.floor(t.cd/60)+' мин '+(t.cd%60)+' сек</p>':'<button class="btn g" onclick="doD3(\'tower\')">🗼 Спуститься глубже</button>';
+ h+='<div class="card" style="margin-top:10px"><h3>🔥 Стрик: '+S.eg.streak.count+' дн.</h3>'+(S.eg.streak.claimed?'<p class="tag">✅ Сегодня уже отметился</p>':'<button class="btn b" onclick="doD3(\'streak\')">🔥 Отметиться (+'+S.eg.streak.reward+')</button>')+'<p class="tag">🏆 Достижения: '+S.eg.ach_done+'/17</p></div>';
+ return h+'</div>'
+},
+
 };
 (async function(){
  try{if(tg)tg.expand()}catch(e){}
@@ -3441,6 +3494,53 @@ def state_payload(user):
         "fatigue": int(prog["fatigue"]), "food": int(prog["food"]), "failed": prog["failed"],
         "power": prog["power"], "team": prog["team"],
         "gained": {k: v for k, v in prog["gained"].items() if v}}
+    pv = eg_passives(user)
+    bs = boss_get()
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT COALESCE(damage, 0) FROM boss_hits WHERE user_id = ?", (uid,))
+    _r = cur.fetchone(); my_dmg = _r[0] if _r else 0
+    cur.execute("SELECT user_id, damage FROM boss_hits ORDER BY damage DESC LIMIT 5")
+    _top = cur.fetchall(); conn.close()
+    arts_owned = set(_json_col(user, "artifacts"))
+    user_lv = user["level"]
+    _pc = get_conn(); _pcr = _pc.cursor()
+    _pcr.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ? ORDER BY id", (uid,))
+    _pet_rows = _pcr.fetchall(); _pc.close()
+
+    payload["eg"] = {
+        "passives": pv,
+        "boss": {"name": BOSS_STAGES[min(bs["stage"], len(BOSS_STAGES) - 1)],
+                 "stage": bs["stage"] + 1, "hp": bs["hp"], "max": bs["max_hp"],
+                 "alive": bs["alive"], "next_in_min": bs["next_in_min"],
+                 "my_dmg": my_dmg,
+                 "cd": max(0, int(BOSS_ATTACK_CD_SEC - (datetime.now() - datetime.fromisoformat(user["boss_last"])).total_seconds())) if user.get("boss_last") else 0,
+                 "top": [[(get_user(r[0]) or {}).get("username", str(r[0])), r[1]] for r in _top]},
+        "artifacts": [{"idx": i, "icon": art["name"].split()[0], "name": art["name"],
+                       "cost_coins": art["coins"], "cost_ores": art["ores"],
+                       "bonus": art["b"], "lvl": art["lvl"], "owned": art["key"] in arts_owned,
+                       "can": user_lv >= art["lvl"]} for i, art in enumerate(ARTIFACTS)],
+        "pets": [{"id": pid, "key": key,
+                   "name": PET_BY_KEY[key]["name"], "icon": PET_BY_KEY[key]["icon"],
+                   "level": lvl, "stat": STAT_NAMES[PET_BY_KEY[key]["stat"]],
+                   "bonus": PET_BY_KEY[key]["base"] + lvl * PET_BY_KEY[key]["per_lvl"],
+                   "feed_cost": pet_feed_cost(lvl)} for pid, key, lvl in _pet_rows],
+        "tower": {"floor": int(user.get("tower_floor", 1) or 1),
+                  "power": player_power(user, pv),
+                  "cd": max(0, int(TOWER_CD_SEC - (datetime.now() - datetime.fromisoformat(user["tower_last"])).total_seconds())) if user.get("tower_last") else 0},
+        "streak": {"count": int(user.get("streak_count", 0) or 0),
+                   "claimed": user.get("streak_last") == datetime.now().strftime("%Y-%m-%d"),
+                   "reward": min(8000, 500 + (int(user.get("streak_count", 0) or 0) + (1 if user.get("streak_last") != datetime.now().strftime("%Y-%m-%d") else 0)) * 250)},
+        "ach_done": len(_json_col(user, "achievements")),
+    }
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ? ORDER BY id", (uid,))
+    pets_rows = cur.fetchall(); conn.close()
+    payload["eg"]["pets"] = [{"id": pid, "icon": PET_BY_KEY[k]["icon"], "name": PET_BY_KEY[k]["name"],
+                              "level": lvl,
+                              "bonus": round(PET_BY_KEY[k]["base"] + lvl * PET_BY_KEY[k]["per_lvl"], 1),
+                              "stat": STAT_NAMES[PET_BY_KEY[k]["stat"]],
+                              "feed_cost": pet_feed_cost(lvl)}
+                             for pid, k, lvl in pets_rows if k in PET_BY_KEY]
     return payload
 
 async def api_state(request):
@@ -3896,6 +3996,7 @@ def run_web():
     app.router.add_post("/api/potion", api_potion)
     app.router.add_post("/api/expedition", api_expedition)
     app.router.add_post("/api/skip", api_skip)
+    app.router.add_post("/api/d3", api_d3)
     app.router.add_get("/img/{name}", img_handler)
     app.router.add_get("/{tail:.*}", landing_page)
     port = int(os.getenv("PORT", 8080))
@@ -4583,6 +4684,938 @@ async def api_skip(request):
         return aio_web.json_response({"ok": True, "message": "⏩ Скип: автосборщик заряжен!"})
     return err("Нечего ускорять")
 
+
+
+# =====================================================================
+#  ЭНДГЕЙМ v3: МИРОВОЙ БОСС / КОВКА АРТЕФАКТОВ / ПИТОМЦЫ / БАШНЯ
+#  ГЛУБИН / ДОСТИЖЕНИЯ / ЕЖЕДНЕВНЫЙ СТРИК
+# =====================================================================
+BOSS_STAGES = ["Гниль Копей", "Каменный Пожиратель", "Тень Глубин",
+               "Кристальный Титан", "Магмовый Владыка", "Древний Владыка"]
+BOSS_ATTACK_CD_SEC = 120      # атака раз в 2 минуты
+BOSS_RESPAWN_MIN = 30         # пауза после победы
+BOSS_TOP3_SHARE = 0.65        # топ-3 делят 65% приза (50/30/20)
+
+def boss_max_hp(stage):
+    return int(80000 * 1.6 ** stage)
+
+# --- Ковка артефактов ---
+ARTIFACTS = [
+    {"key": "amulet",   "name": "💍 Амулет жадности",       "lvl": 10,  "coins": 50000,    "ores": {"silver": 5},               "b": {"coins": 10}},
+    {"key": "shard",    "name": "🧲 Осколок жилы",           "lvl": 15,  "coins": 120000,   "ores": {"gold": 8},                 "b": {"ore": 10}},
+    {"key": "scroll",   "name": "📜 Свиток мудрости",        "lvl": 20,  "coins": 200000,   "ores": {"silver": 10},              "b": {"xp": 10}},
+    {"key": "clover",   "name": "🍀 Заколдованный клевер",   "lvl": 25,  "coins": 300000,   "ores": {"gold": 5, "ruby": 2},      "b": {"luck": 10}},
+    {"key": "heart",    "name": "⚙️ Железное сердце",        "lvl": 30,  "coins": 500000,   "ores": {"ruby": 5},                 "b": {"boss": 15}},
+    {"key": "eye",      "name": "👁 Кристальный глаз",       "lvl": 40,  "coins": 800000,   "ores": {"ruby": 8, "diamond": 2},   "b": {"luck": 20, "xp": 10}},
+    {"key": "hand",     "name": "🖐 Золотая рука",           "lvl": 50,  "coins": 1500000,  "ores": {"gold": 15, "diamond": 3},  "b": {"coins": 25}},
+    {"key": "core",     "name": "🌋 Расплавленное ядро",     "lvl": 60,  "coins": 2500000,  "ores": {"mithril": 3, "diamond": 5},"b": {"ore": 25, "boss": 10}},
+    {"key": "horn",     "name": "📯 Рог времени",            "lvl": 70,  "coins": 4000000,  "ores": {"mithril": 5, "ruby": 10},  "b": {"coins": 15, "xp": 15}},
+    {"key": "scale",    "name": "🛡 Чешуя дракона",          "lvl": 80,  "coins": 7000000,  "ores": {"mithril": 8, "diamond": 8},"b": {"boss": 30}},
+    {"key": "lens",     "name": "🔭 Линза бесконечности",    "lvl": 90,  "coins": 12000000, "ores": {"mithril": 12, "diamond": 12}, "b": {"luck": 30, "coins": 20}},
+    {"key": "star",     "name": "🌟 Звезда шахтёра",         "lvl": 100, "coins": 30000000, "ores": {"mithril": 25, "diamond": 20}, "b": {"coins": 15, "ore": 15, "xp": 15, "luck": 15, "boss": 15}},
+]
+STAT_NAMES = {"coins": "💰 монеты", "ore": "⛏ добыча", "xp": "📈 опыт",
+              "luck": "🍀 удача", "boss": "⚔️ урон по боссу"}
+
+# --- Питомцы ---
+PETS = [
+    {"key": "hamster", "name": "Хомяк-копатель",   "icon": "🐹", "drop": 30,  "stat": "coins", "base": 2.0, "per_lvl": 0.4},
+    {"key": "turtle",  "name": "Черепаха-мудрец",  "icon": "🐢", "drop": 25,  "stat": "xp",    "base": 1.5, "per_lvl": 0.3},
+    {"key": "falcon",  "name": "Сокол-рудознатец", "icon": "🦅", "drop": 18,  "stat": "ore",   "base": 1.8, "per_lvl": 0.4},
+    {"key": "wolf",    "name": "Волк глубин",      "icon": "🐺", "drop": 12,  "stat": "boss",  "base": 2.0, "per_lvl": 0.5},
+    {"key": "fox",     "name": "Лисий следопыт",   "icon": "🦊", "drop": 8,   "stat": "luck",  "base": 2.0, "per_lvl": 0.4},
+    {"key": "bear",    "name": "Медведь-шахтёр",   "icon": "🐻", "drop": 4,   "stat": "ore",   "base": 3.0, "per_lvl": 0.6},
+    {"key": "dragon",  "name": "Дракончик",        "icon": "🐉", "drop": 2.5, "stat": "boss",  "base": 4.0, "per_lvl": 1.0},
+    {"key": "serpent", "name": "Небесный змей",    "icon": "🐍", "drop": 0.5, "stat": "luck",  "base": 5.0, "per_lvl": 1.0},
+]
+PET_BY_KEY = {p["key"]: p for p in PETS}
+PET_EGG_PRICE = 50000
+PET_MAX_LVL = 20
+
+def pet_feed_cost(lvl):
+    return 15000 + lvl * 7500
+
+def pet_bonus(pet):
+    p = PET_BY_KEY.get(pet["pet_key"])
+    if not p:
+        return 0.0, ""
+    return p["base"] + pet["level"] * p["per_lvl"], p["stat"]
+
+# --- Башня глубин ---
+TOWER_CD_SEC = 600
+TOWER_FLOOR_BASE = 150
+TOWER_FLOOR_MULT = 1.35
+TOWER_RARE_CHANCE = 0.35
+
+def tower_floor_power(floor):
+    return int(TOWER_FLOOR_BASE * TOWER_FLOOR_MULT ** max(0, floor - 1))
+
+def player_power(user, pv):
+    return int((PICKAXE_BY_KEY[user["pickaxe_key"]]["power"] * 2 + user["level"] * 10) * (1 + pv["boss"] / 100))
+
+# --- Достижения (17) ---
+ACHIEVEMENTS = [
+    {"key": "rich1",    "name": "💰 Первая тысяча",     "desc": "Накопи 1 000 монет",          "reward": 1000,
+     "chk": lambda u, s: u["balance"] >= 1000},
+    {"key": "rich10",   "name": "💵 Десять тысяч",      "desc": "Накопи 10 000 монет",         "reward": 5000,
+     "chk": lambda u, s: u["balance"] >= 10000},
+    {"key": "rich1m",   "name": "🏆 Миллионер",         "desc": "Накопи 1 000 000 монет",      "reward": 100000,
+     "chk": lambda u, s: u["balance"] >= 1000000},
+    {"key": "lvl10",    "name": "📈 Профи",             "desc": "Достигни 10 уровня",          "reward": 5000,
+     "chk": lambda u, s: u["level"] >= 10},
+    {"key": "lvl30",    "name": "🎖 Ветеран",           "desc": "Достигни 30 уровня",          "reward": 30000,
+     "chk": lambda u, s: u["level"] >= 30},
+    {"key": "lvl50",    "name": "🥇 Мастер шахт",       "desc": "Достигни 50 уровня",          "reward": 100000,
+     "chk": lambda u, s: u["level"] >= 50},
+    {"key": "lvl100",   "name": "👑 Легенда",           "desc": "Достигни 100 уровня",         "reward": 500000,
+     "chk": lambda u, s: u["level"] >= 100},
+    {"key": "pickmax",  "name": "⛏️ Полный арсенал",    "desc": "Купи ЛЕГЕНДАРНУЮ кирку",      "reward": 1000000,
+     "chk": lambda u, s: u["pickaxe_key"] == "legendary"},
+    {"key": "char10",   "name": "🧙 Десять друзей",     "desc": "Собери 10 персонажей",        "reward": 20000,
+     "chk": lambda u, s: s["chars"] >= 10},
+    {"key": "charall",  "name": "🧙‍♀️ Вся банда",       "desc": "Собери 24 персонажа",         "reward": 200000,
+     "chk": lambda u, s: s["chars"] >= 24},
+    {"key": "mine1k",   "name": "⛏ Тысяча руды",        "desc": "Добудь 1 000 руды",           "reward": 3000,
+     "chk": lambda u, s: s["mined"] >= 1000},
+    {"key": "mine10k",  "name": "⛏ Десять тысяч руды",  "desc": "Добудь 10 000 руды",          "reward": 50000,
+     "chk": lambda u, s: s["mined"] >= 10000},
+    {"key": "mine100k", "name": "⛏ Ста тысячник",       "desc": "Добудь 100 000 руды",         "reward": 500000,
+     "chk": lambda u, s: s["mined"] >= 100000},
+    {"key": "pet1",     "name": "🐾 Друг животных",     "desc": "Получи первого питомца",      "reward": 10000,
+     "chk": lambda u, s: s["pets"] >= 1},
+    {"key": "art1",     "name": "🔨 Первая ковка",      "desc": "скуй первый артефакт",        "reward": 20000,
+     "chk": lambda u, s: s["arts"] >= 1},
+    {"key": "artall",   "name": "🔨 Кузнец-легенда",    "desc": "скуй все 12 артефактов",      "reward": 1000000,
+     "chk": lambda u, s: s["arts"] >= 12},
+    {"key": "boss1m",   "name": "⚔️ Гроза владык",      "desc": "Нанеси 1 000 000 урона боссам", "reward": 300000,
+     "chk": lambda u, s: s["boss_dmg"] >= 1000000},
+]
+
+def _eg_migrate():
+    with db_lock:
+        conn = get_conn()
+        conn.execute("""CREATE TABLE IF NOT EXISTS boss_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                stage INTEGER DEFAULT 0, hp INTEGER, max_hp INTEGER, next_spawn TEXT)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS boss_hits (
+                user_id INTEGER PRIMARY KEY, damage INTEGER DEFAULT 0)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS pets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER, pet_key TEXT, level INTEGER DEFAULT 1)""")
+        for col, typ in [("artifacts", "TEXT"), ("achievements", "TEXT"),
+                         ("tower_floor", "INTEGER DEFAULT 1"), ("tower_last", "TEXT"),
+                         ("streak_count", "INTEGER DEFAULT 0"), ("streak_last", "TEXT"),
+                         ("total_mined", "INTEGER DEFAULT 0"), ("boss_last", "TEXT")]:
+            try:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
+            except sqlite3.OperationalError:
+                pass
+        conn.commit()
+        conn.close()
+
+_eg_migrate()
+
+def _json_col(user, col):
+    try:
+        return json.loads(user.get(col) or "[]")
+    except Exception:
+        return []
+
+def get_artifacts(user_id):
+    return _json_col(get_user(user_id), "artifacts")
+
+def eg_passives(user):
+    """Суммарные пассивные бонусы: артефакты + питомцы (в процентах)."""
+    pv = {"coins": 0.0, "ore": 0.0, "xp": 0.0, "luck": 0.0, "boss": 0.0}
+    for key in _json_col(user, "artifacts"):
+        art = next((x for x in ARTIFACTS if x["key"] == key), None)
+        if art:
+            for k, v in art["b"].items():
+                pv[k] = pv.get(k, 0) + v
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT pet_key, level FROM pets WHERE user_id = ?", (user["user_id"],))
+    for pet_key, lvl in cur.fetchall():
+        p = PET_BY_KEY.get(pet_key)
+        if p:
+            pv[p["stat"]] = pv.get(p["stat"], 0) + p["base"] + (lvl or 1) * p["per_lvl"]
+    conn.close()
+    return pv
+
+def eg_stats(user):
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM pets WHERE user_id = ?", (user["user_id"],))
+    pets_n = cur.fetchone()[0]
+    cur.execute("SELECT COALESCE(damage, 0) FROM boss_hits WHERE user_id = ?", (user["user_id"],))
+    row = cur.fetchone()
+    boss_dmg = row[0] if row else 0
+    conn.close()
+    return {"chars": len(get_user_characters(user["user_id"])),
+            "mined": int(user.get("total_mined", 0) or 0),
+            "pets": pets_n, "arts": len(_json_col(user, "artifacts")),
+            "boss_dmg": boss_dmg,
+            "tower": int(user.get("tower_floor", 1) or 1)}
+
+def achievement_check(user_id):
+    user = get_user(user_id)
+    if not user:
+        return []
+    done = set(_json_col(user, "achievements"))
+    st = eg_stats(user)
+    fresh = []
+    for ach in ACHIEVEMENTS:
+        if ach["key"] in done:
+            continue
+        if ach["chk"](user, st):
+            fresh.append(ach)
+            done.add(ach["key"])
+    if not fresh:
+        return []
+    upd = {"achievements": json.dumps(list(done))}
+    total = sum(x["reward"] for x in fresh)
+    upd["balance"] = user["balance"] + total
+    update_user(user_id, **upd)
+    return fresh
+
+# --- Босс ---
+def boss_get():
+    with db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        cur.execute("SELECT stage, hp, max_hp, next_spawn FROM boss_state WHERE id = 1")
+        row = cur.fetchone()
+        now = datetime.now()
+        if not row:
+            hp = boss_max_hp(0)
+            conn.execute("INSERT INTO boss_state (id, stage, hp, max_hp, next_spawn) VALUES (1, 0, ?, ?, NULL)",
+                         (hp, hp))
+            conn.commit()
+            conn.close()
+            return {"stage": 0, "hp": hp, "max_hp": hp, "alive": True, "next_in_min": 0}
+        stage, hp, max_hp, next_spawn = row
+        alive = hp > 0
+        if not alive:
+            if next_spawn:
+                try:
+                    until = datetime.fromisoformat(next_spawn)
+                except ValueError:
+                    until = now
+                if now >= until:
+                    stage += 1
+                    hp = boss_max_hp(stage)
+                    conn.execute("UPDATE boss_state SET stage = ?, hp = ?, max_hp = ?, next_spawn = NULL WHERE id = 1",
+                                 (stage, hp, hp))
+                    conn.execute("DELETE FROM boss_hits")
+                    conn.commit()
+                    alive = True
+                    next_spawn = None
+        conn.close()
+        next_in = 0
+        if not alive and next_spawn:
+            try:
+                next_in = max(0, int((datetime.fromisoformat(next_spawn) - now).total_seconds() // 60))
+            except ValueError:
+                pass
+        return {"stage": stage, "hp": max(0, hp), "max_hp": max_hp, "alive": alive, "next_in_min": next_in}
+
+def boss_attack(user_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    bs = boss_get()
+    if not bs["alive"]:
+        return (f"🐉 Босс повержен! Следующий, ещё сильнее, выйдет через {bs['next_in_min']} мин.\n"
+                f"Собирай руду и куй артефакты для урона.")
+    last = user.get("boss_last")
+    if last:
+        left = BOSS_ATTACK_CD_SEC - (datetime.now() - datetime.fromisoformat(last)).total_seconds()
+        if left > 0:
+            return f"⏳ Кирка ещё нагрета от прошлого удара. Жди {int(left // 60)} мин {int(left % 60)} сек."
+    pv = eg_passives(user)
+    dmg = int((PICKAXE_BY_KEY[user["pickaxe_key"]]["power"] + user["level"] * 3) * 10 * (1 + pv["boss"] / 100))
+    new_hp = max(0, bs["hp"] - dmg)
+    with db_lock:
+        conn = get_conn()
+        conn.execute("UPDATE boss_state SET hp = ? WHERE id = 1", (new_hp,))
+        conn.execute("""INSERT INTO boss_hits (user_id, damage) VALUES (?, ?)
+                        ON CONFLICT(user_id) DO UPDATE SET damage = damage + ?""",
+                     (user_id, dmg, dmg))
+        if new_hp <= 0:
+            conn.execute("UPDATE boss_state SET next_spawn = ? WHERE id = 1",
+                         ((datetime.now() + timedelta(minutes=BOSS_RESPAWN_MIN)).isoformat(),))
+        conn.commit()
+        conn.close()
+    update_user(user_id, boss_last=datetime.now().isoformat())
+    text = (f"⚔️ Ты бьёшь 🐉 {BOSS_STAGES[min(bs['stage'], len(BOSS_STAGES) - 1)]}:\n"
+            f"💥 Урон: {dmg} (осталось HP: {new_hp} / {bs['max_hp']})\n"
+            f"📊 Прогресс: {'▰' * max(0, 10 - int(new_hp * 10 / max(1, bs['max_hp'])))}{'▱' * int(new_hp * 10 / max(1, bs['max_hp']))}")
+    if new_hp <= 0:
+        pool = int(bs["max_hp"] * 0.9)
+        text += f"\n\n🎉 БОСС ПОВЕРЖЕН! Призовой фонд: {pool} монет.\nТоп-3 урона получат {int(BOSS_TOP3_SHARE * 100)}% — проверь «📋 Топ урона» через пару секунд!"
+        # начислим сразу: топ-3 и остальные
+        conn = get_conn()
+        cur = conn.cursor()
+        cur.execute("SELECT user_id, damage FROM boss_hits ORDER BY damage DESC")
+        rows = cur.fetchall()
+        conn.close()
+        if rows:
+            total_all = sum(r[1] for r in rows) or 1
+            paid = []
+            top3 = rows[:3]
+            for share, (uid2, d2) in zip([0.5, 0.3, 0.2], top3):
+                paid.append((uid2, int(pool * BOSS_TOP3_SHARE * share)))
+            rest = [r for r in rows[3:]]
+            if rest:
+                rest_sum = sum(r[1] for r in rest)
+                for uid2, d2 in rest:
+                    paid.append((uid2, int(pool * (1 - BOSS_TOP3_SHARE) * d2 / rest_sum)))
+            for uid2, amount in paid:
+                u2 = get_user(uid2)
+                if u2:
+                    update_user(uid2, balance=u2["balance"] + amount)
+            text += "\n\n🏆 Выплаты:\n"
+            medals = ["🥇", "🥈", "🥉"]
+            for i, (uid2, amount) in enumerate(paid):
+                u2 = get_user(uid2)
+                name = u2["username"] if u2 else str(uid2)
+                text += f"{medals[i] if i < 3 else '▫️'} {name} — {amount} монет\n"
+    fresh = achievement_check(user_id)
+    for ach in fresh:
+        text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
+    return text
+
+def boss_top_text():
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT user_id, damage FROM boss_hits ORDER BY damage DESC LIMIT 10")
+    rows = cur.fetchall()
+    conn.close()
+    bs = boss_get()
+    text = (f"🐉 Босс: {BOSS_STAGES[min(bs['stage'], len(BOSS_STAGES) - 1)]}\n"
+            f"❤️ HP: {bs['hp']} / {bs['max_hp']}\n\n⚔️ Топ урона в этом бою:\n")
+    if not rows:
+        text += "пока никто не бил — будь первым!"
+    medals = ["🥇", "🥈", "🥉"] + ["▫️"] * 7
+    for i, (uid, dmg) in enumerate(rows):
+        u = get_user(uid)
+        text += f"{medals[i]} {(u or {}).get('username', uid)} — {dmg}\n"
+    return text
+
+# --- Кузница ---
+def _ore_cost_str(ores):
+    return ", ".join(f"{ORES[k]['name']} ×{v}" for k, v in ores.items())
+
+def forge_text(user_id):
+    user = get_user(user_id)
+    owned = set(_json_col(user, "artifacts"))
+    pv = eg_passives(user)
+    text = (f"🔨 К У З Н И Ц А\n\n"
+            f"Артефакты дают ПОСТОЯННЫЕ бонусы и складываются с зельями и персонажами.\n"
+            f"Сейчас у тебя: {' '.join(f'+{v:g}% {STAT_NAMES[k]}' for k, v in pv.items() if v)}\n"
+            f"или ничего, если кузня пуста.\n\n")
+    for i, art in enumerate(ARTIFACTS):
+        mark = "✅ " if art["key"] in owned else f"{i + 1}. "
+        lock = " 🔒" if user["level"] < art["lvl"] else ""
+        text += f"{mark}{art['name']} — нужно {art['lvl']} ур.{lock}\n   💰 {art['coins']} + {_ore_cost_str(art['ores'])}\n   Бонус: {' '.join(f'+{v}% {STAT_NAMES[k]}' for k, v in art['b'].items())}\n"
+    return text
+
+def forge_craft(user_id, idx):
+    user = get_user(user_id)
+    if not user:
+        return None
+    if not (0 <= idx < len(ARTIFACTS)):
+        return None
+    art = ARTIFACTS[idx]
+    owned = _json_col(user, "artifacts")
+    if art["key"] in owned:
+        return None, "Этот артефакт уже выкован."
+    if user["level"] < art["lvl"]:
+        return None, f"Нужен {art['lvl']} уровень (у тебя {user['level']})."
+    if user["balance"] < art["coins"]:
+        return None, f"Не хватает монет: нужно {art['coins']}, у тебя {user['balance']}."
+    for k, v in art["ores"].items():
+        if int(user.get(f"ore_{k}", 0) or 0) < v:
+            return None, f"Не хватает руды: {_ore_cost_str(art['ores'])}"
+    upd = {"balance": user["balance"] - art["coins"]}
+    for k, v in art["ores"].items():
+        upd[f"ore_{k}"] = int(user.get(f"ore_{k}", 0) or 0) - v
+    upd["artifacts"] = json.dumps(owned + [art["key"]])
+    update_user(user_id, **upd)
+    text = (f"🔨 Артефакт выкован: {art['name']}!\n"
+            f"Бонус навсегда: {' '.join(f'+{v}% {STAT_NAMES[k]}' for k, v in art['b'].items())}\n"
+            f"💰 Потрачено: {art['coins']} монет + {_ore_cost_str(art['ores'])}")
+    fresh = achievement_check(user_id)
+    for ach in fresh:
+        text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
+    return True, text
+
+# --- Питомцы ---
+def pets_text(user_id):
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ? ORDER BY id", (user_id,))
+    rows = cur.fetchall()
+    conn.close()
+    pv = eg_passives(get_user(user_id))
+    text = ("🐾 П И Т О М Ц Ы\n\n"
+            "Питомцы дают постоянные бонусы и работают все одновременно. Кормление качает их до ур. 20.\n")
+    if not rows:
+        text += "\nПитомцев нет — открой яйцо «🥚 Яйцо» за 50 000 монет!"
+    for pid, key, lvl in rows:
+        p = PET_BY_KEY.get(key)
+        if not p:
+            continue
+        b, stat = p["base"] + lvl * p["per_lvl"], p["stat"]
+        text += f"\n{p['icon']} {p['name']} — ур. {lvl} | +{b:g}% {STAT_NAMES[stat]}\n   🍖 Корм: {pet_feed_cost(lvl)} монет + руда"
+    if pv:
+        text += "\n\nСуммарно от питомцев и артефактов: " + " ".join(f"+{v:g}% {STAT_NAMES[k]}" for k, v in pv.items() if v)
+    return text
+
+def pet_egg(user_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    if user["balance"] < PET_EGG_PRICE:
+        return None, f"Яйцо стоит {PET_EGG_PRICE} монет, у тебя {user['balance']}."
+    total_w = sum(p["drop"] for p in PETS)
+    r, acc, chosen = random.uniform(0, total_w), 0.0, PETS[0]
+    for p in PETS:
+        acc += p["drop"]
+        if r < acc:
+            chosen = p
+            break
+    with db_lock:
+        conn = get_conn()
+        conn.execute("INSERT INTO pets (user_id, pet_key, level) VALUES (?, ?, 1)",
+                     (user_id, chosen["key"]))
+        conn.commit()
+        conn.close()
+    update_user(user_id, balance=user["balance"] - PET_EGG_PRICE)
+    text = (f"🥚 Яйцо треснуло...\n{chosen['icon']} Из него вылез {chosen['name']}!\n"
+            f"Бонус: +{chosen['base']:g}% {STAT_NAMES[chosen['stat']]} (растёт с уровнем)\n"
+            f"💰 Потрачено: {PET_EGG_PRICE} монет")
+    fresh = achievement_check(user_id)
+    for ach in fresh:
+        text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
+    return True, text
+
+def pet_feed(user_id, pet_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id, pet_key, level FROM pets WHERE id = ? AND user_id = ?", (pet_id, user_id))
+    row = cur.fetchone()
+    conn.close()
+    if not row:
+        return None, "Такого питомца у тебя нет."
+    pid, key, lvl = row
+    p = PET_BY_KEY.get(key)
+    if not p:
+        return None, "Ошибка данных питомца."
+    if lvl >= PET_MAX_LVL:
+        return None, f"{p['icon']} {p['name']} уже максимального уровня ({PET_MAX_LVL})!"
+    cost_coins = pet_feed_cost(lvl)
+    cost_ore = 3 + lvl // 2
+    if user["balance"] < cost_coins:
+        return None, f"Не хватает монет на корм: нужно {cost_coins}."
+    if int(user.get("ore_stone", 0) or 0) < cost_ore:
+        return None, f"Не хватает 🪨 камня на корм: нужно {cost_ore} шт."
+    update_user(user_id, balance=user["balance"] - cost_coins, ore_stone=int(user.get("ore_stone", 0) or 0) - cost_ore)
+    with db_lock:
+        conn = get_conn()
+        conn.execute("UPDATE pets SET level = level + 1 WHERE id = ?", (pid,))
+        conn.commit()
+        conn.close()
+    new_b = p["base"] + (lvl + 1) * p["per_lvl"]
+    return True, (f"🍖 {p['icon']} {p['name']} накормлен! Уровень {lvl} → {lvl + 1}\n"
+                  f"Бонус теперь: +{new_b:g}% {STAT_NAMES[p['stat']]}")
+
+# --- Башня глубин ---
+def tower_text(user_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    pv = eg_passives(user)
+    pw = player_power(user, pv)
+    floor = int(user.get("tower_floor", 1) or 1)
+    fp = tower_floor_power(floor)
+    chance = min(0.95, max(0.05, pw / (pw + fp)))
+    left = 0
+    if user.get("tower_last"):
+        left = max(0, int(TOWER_CD_SEC - (datetime.now() - datetime.fromisoformat(user["tower_last"])).total_seconds()))
+    text = (f"🗼 Б А Ш Н Я   Г Л У Б И Н\n\n"
+            f"Ты стоишь на этаже {floor}. Чем глубже — тем богаче награда и страшнее стражи.\n"
+            f"⚔️ Твоя сила: {pw} | Страж этажа: {fp}\n"
+            f"🎯 Шанс победы: {int(chance * 100)}%\n"
+            f"🏅 Награда за этаж: ~{int(3000 * floor * (1 + pv['coins'] / 100))} монет + опыт\n"
+            f"💣 Проиграешь — упадёшь на 2 этажа вниз!\n"
+            f"⚡ Цена попытки: 1 заряд копки, перерыв 10 мин.")
+    if left > 0:
+        text += f"\n⏳ Следующая попытка через {left // 60} мин {left % 60} сек."
+    return text
+
+def tower_climb(user_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    if user.get("tower_last"):
+        left = TOWER_CD_SEC - (datetime.now() - datetime.fromisoformat(user["tower_last"])).total_seconds()
+        if left > 0:
+            return None, f"⏳ Стражи ещё не сменились. Жди {int(left // 60)} мин {int(left % 60)} сек."
+    charges, _ = mine_charges_sync(user_id)
+    if charges <= 0:
+        return None, f"⚡ Нет зарядов копки! Подожди пополнения (макс {MINE_MAX_CHARGES})."
+    user = get_user(user_id)
+    pv = eg_passives(user)
+    floor = int(user.get("tower_floor", 1) or 1)
+    pw = player_power(user, pv)
+    fp = tower_floor_power(floor)
+    win_chance = min(0.95, max(0.05, pw / (pw + fp)))
+    update_user(user_id, mine_charges=charges - 1, tower_last=datetime.now().isoformat())
+    if random.random() < win_chance:
+        coins = int(3000 * floor * (1 + pv["coins"] / 100))
+        xp = 500 * floor
+        upd = {"balance": user["balance"] + coins, "tower_floor": floor + 1}
+        ore_txt = ""
+        if random.random() < TOWER_RARE_CHANCE:
+            rare = random.choice(["gold", "diamond", "mithril"])
+            amt = max(1, floor // 3)
+            upd[f"ore_{rare}"] = int(user.get(f"ore_{rare}", 0) or 0) + amt
+            ore_txt = f"\n💎 Редкая находка: {ORES[rare]['name']} × {amt}"
+        update_user(user_id, **upd)
+        add_xp_and_level_up(user_id, user, xp)
+        text = (f"🗼 Этаж {floor}: страж повержен!\n"
+                f"💰 +{coins} монет\n📈 +{xp} опыта{ore_txt}\n"
+                f"🔓 Открыт этаж {floor + 1}!")
+    else:
+        back = 2 if floor > 2 else 0
+        upd = {"tower_floor": max(1, floor - back)}
+        update_user(user_id, **upd)
+        text = (f"🗼 Этаж {floor}: страж оказался сильнее...\n"
+                f"🪤 Ты падаешь на {max(1, floor - back)} этаж. Ничего не потерял, но награды нет.")
+    fresh = achievement_check(user_id)
+    for ach in fresh:
+        text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
+    return True, text
+
+# --- Стрик ---
+def streak_text(user):
+    cnt = int(user.get("streak_count", 0) or 0)
+    today = datetime.now().strftime("%Y-%m-%d")
+    claimed = user.get("streak_last") == today
+    reward = min(8000, 500 + cnt * 250)
+    text = (f"🔥 Е Ж Е Д Н Е В Н Ы Й   С Т Р И К\n\n"
+            f"Твоя серия: {cnt} дн.\n"
+            f"Награда за следующий вход: {reward} монет (растёт до 30 дней).\n"
+            f"⚠️ Пропустишь день — серия сгорит и начнётся заново!")
+    if claimed:
+        text += "\n\n✅ Сегодня уже отметился — приходи завтра!"
+    return text
+
+def streak_claim(user_id):
+    user = get_user(user_id)
+    if not user:
+        return None
+    today = datetime.now().strftime("%Y-%m-%d")
+    if user.get("streak_last") == today:
+        return None, "Сегодня награда уже получена. Приходи завтра!"
+    yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    if user.get("streak_last") == yesterday:
+        new_cnt = int(user.get("streak_count", 0) or 0) + 1
+    else:
+        new_cnt = 1
+    reward = min(8000, 500 + new_cnt * 250)
+    update_user(user_id, streak_count=new_cnt, streak_last=today, balance=user["balance"] + reward)
+    return True, (f"🔥 Стрик: {new_cnt} дн. подряд!\n💰 Награда: +{reward} монет")
+
+# --- Клавиатуры и хендлеры эндгейма ---
+def forge_keyboard():
+    rows = [[KeyboardButton(text=f"🔨 Ковать {art['name']}")] for art in ARTIFACTS]
+    rows.append([KeyboardButton(text="🔙 Назад")])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+def pets_keyboard(user_id):
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ?", (user_id,))
+    rows_db = cur.fetchall()
+    conn.close()
+    rows = [[KeyboardButton(text="🥚 Открыть яйцо (50 000)")]]
+    for pid, key, lvl in rows_db:
+        p = PET_BY_KEY.get(key)
+        if p:
+            rows.append([KeyboardButton(text=f"🍖 Кормить {p['icon']} {p['name']}")])
+    rows.append([KeyboardButton(text="🔙 Назад")])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+def boss_keyboard():
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="⚔️ Атаковать босса"), KeyboardButton(text="📋 Топ урона")],
+        [KeyboardButton(text="🔙 Назад")],
+    ], resize_keyboard=True)
+
+def tower_keyboard():
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="🗼 Спуститься глубже")],
+        [KeyboardButton(text="🔙 Назад")],
+    ], resize_keyboard=True)
+
+PET_FEED_BTNS = {}
+
+@dp.message(Command("босс"))
+@dp.message(F.text == "🐉 Босс")
+async def boss_handler(message: Message):
+    user = ensure_user(message)
+    uid = user["user_id"]
+    bs = boss_get()
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT COALESCE(damage, 0) FROM boss_hits WHERE user_id = ?", (uid,))
+    row = cur.fetchone()
+    my_dmg = row[0] if row else 0
+    conn.close()
+    text = (f"🐉 М И Р О В О Й   Б О С С\n\n"
+            f"Текущий владыка: {BOSS_STAGES[min(bs['stage'], len(BOSS_STAGES) - 1)]} (этап {bs['stage'] + 1})\n"
+            f"❤️ HP: {bs['hp']} / {bs['max_hp']}\n"
+            f"💥 Твой урон в этом бою: {my_dmg}\n\n"
+            f"Босс общий для ВСЕХ игроков. Урон зависит от кирки, уровня и артефактов.\n"
+            f"Победа — призовой фонд 90% от HP босса: топ-3 получают 65% (50/30/20), остальные делят остаток.\n"
+            f"⏳ Атаковать можно раз в {BOSS_ATTACK_CD_SEC // 60} мин.")
+    if not bs["alive"]:
+        text = f"🐉 Босс повержен! Следующий (этап {bs['stage'] + 2}) выйдет через {bs['next_in_min']} мин.\nУспей вложиться в топ урона!"
+    await message.answer(text, reply_markup=boss_keyboard())
+
+@dp.message(F.text == "⚔️ Атаковать босса")
+async def boss_attack_btn(message: Message):
+    res = boss_attack(message.from_user.id)
+    if res is None:
+        await message.answer("Сначала запусти бота через /start", reply_markup=main_keyboard())
+        return
+    await message.answer(res, reply_markup=boss_keyboard())
+
+@dp.message(F.text == "📋 Топ урона")
+async def boss_top_btn(message: Message):
+    ensure_user(message)
+    await message.answer(boss_top_text(), reply_markup=boss_keyboard())
+
+@dp.message(Command("ковка"))
+@dp.message(F.text == "🔨 Кузница")
+async def forge_handler(message: Message):
+    ensure_user(message)
+    await message.answer(forge_text(message.from_user.id), reply_markup=forge_keyboard())
+
+@dp.message(F.text.startswith("🔨 Ковать "))
+async def forge_craft_btn(message: Message):
+    user = ensure_user(message)
+    wanted = message.text.replace("🔨 Ковать ", "")
+    art = next((x for x in ARTIFACTS if x["name"] == wanted), None)
+    if not art:
+        await message.answer("Такого артефакта нет.")
+        return
+    res = forge_craft(user["user_id"], ARTIFACTS.index(art))
+    if res is None:
+        await message.answer("Не получилось — попробуй ещё раз.", reply_markup=forge_keyboard())
+        return
+    ok, text = res
+    await message.answer(text, reply_markup=forge_keyboard() if ok else forge_keyboard())
+
+@dp.message(Command("питомцы"))
+@dp.message(F.text == "🐾 Питомцы")
+async def pets_handler(message: Message):
+    user = ensure_user(message)
+    global PET_FEED_BTNS
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id, pet_key FROM pets WHERE user_id = ?", (user["user_id"],))
+    PET_FEED_BTNS[user["user_id"]] = {}
+    for pid, key in cur.fetchall():
+        p = PET_BY_KEY.get(key)
+        if p:
+            PET_FEED_BTNS[user["user_id"]][f"🍖 Кормить {p['icon']} {p['name']}"] = pid
+    conn.close()
+    await message.answer(pets_text(user["user_id"]), reply_markup=pets_keyboard(user["user_id"]))
+
+@dp.message(F.text == "🥚 Открыть яйцо (50 000)")
+async def pet_egg_btn(message: Message):
+    res = pet_egg(message.from_user.id)
+    if res is None:
+        await message.answer("Сначала запусти бота через /start", reply_markup=main_keyboard())
+        return
+    ok, text = res
+    await message.answer(text, reply_markup=pets_keyboard(message.from_user.id))
+
+@dp.message(F.text.startswith("🍖 Кормить "))
+async def pet_feed_btn(message: Message):
+    user = ensure_user(message)
+    pet_id = (PET_FEED_BTNS.get(user["user_id"]) or {}).get(message.text)
+    if pet_id is None:
+        conn = get_conn()
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM pets WHERE user_id = ?", (user["user_id"],))
+        pet_id = cur.fetchone()
+        conn.close()
+        if not pet_id:
+            await message.answer("Сначала открой меню «🐾 Питомцы».", reply_markup=main_keyboard())
+            return
+        pet_id = pet_id[0]
+    res = pet_feed(user["user_id"], pet_id)
+    if res is None:
+        await message.answer("Не получилось — попробуй ещё раз.", reply_markup=pets_keyboard(user["user_id"]))
+        return
+    ok, text = res
+    await message.answer(text, reply_markup=pets_keyboard(user["user_id"]))
+
+@dp.message(Command("башня"))
+@dp.message(F.text == "🗼 Башня")
+async def tower_handler(message: Message):
+    user = ensure_user(message)
+    text = tower_text(user["user_id"])
+    await message.answer(text, reply_markup=tower_keyboard())
+
+@dp.message(F.text == "🗼 Спуститься глубже")
+async def tower_climb_btn(message: Message):
+    res = tower_climb(message.from_user.id)
+    if res is None:
+        await message.answer("Сначала запусти бота через /start", reply_markup=main_keyboard())
+        return
+    ok, text = res
+    await message.answer(text, reply_markup=tower_keyboard())
+
+@dp.message(Command("стрик"))
+@dp.message(F.text == "🔥 Стрик")
+async def streak_handler(message: Message):
+    user = ensure_user(message)
+    text = streak_text(user)
+    if user.get("streak_last") != datetime.now().strftime("%Y-%m-%d"):
+        text += "\n\nЖми «🔥 Отметиться»!"
+    await message.answer(text, reply_markup=ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="🔥 Отметиться")], [KeyboardButton(text="🔙 Назад")],
+    ], resize_keyboard=True))
+
+@dp.message(F.text == "🔥 Отметиться")
+async def streak_claim_btn(message: Message):
+    res = streak_claim(message.from_user.id)
+    if res is None:
+        await message.answer("Сначала запусти бота через /start", reply_markup=main_keyboard())
+        return
+    ok, text = res
+    await message.answer(text, reply_markup=main_keyboard())
+
+@dp.message(Command("достижения"))
+async def achievements_cmd(message: Message):
+    user = ensure_user(message)
+    done = set(_json_col(user, "achievements"))
+    st = eg_stats(user)
+    text = "🏆 Д О С Т И Ж Е Н И Я\n\n"
+    n_done = 0
+    for ach in ACHIEVEMENTS:
+        if ach["key"] in done:
+            text += f"✅ {ach['name']} — {ach['desc']}\n"
+            n_done += 1
+        else:
+            text += f"▫️ {ach['name']} — {ach['desc']}\n"
+    text += f"\nОткрыто: {n_done} / {len(ACHIEVEMENTS)}"
+    await message.answer(text, reply_markup=main_keyboard())
+
+# --- Новая главная клавиатура (с эндгеймом) ---
+def main_keyboard():
+    kb = []
+    if PANEL_URL:
+        kb.append([KeyboardButton(text="📱 Открыть игру", web_app=WebAppInfo(url=PANEL_URL))])
+    kb += [
+        [KeyboardButton(text="⛏️ Накопать"), KeyboardButton(text="💰 Продать руду")],
+        [KeyboardButton(text="🎁 Бонус"), KeyboardButton(text="📦 Кейс")],
+        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎲 Рулетка")],
+        [KeyboardButton(text="🏦 Банк"), KeyboardButton(text="🧪 Зелья")],
+        [KeyboardButton(text="🗺 Шахты"), KeyboardButton(text="🧙 Персонажи")],
+        [KeyboardButton(text="🤖 Автосборщик"), KeyboardButton(text="🎯 Задания")],
+        [KeyboardButton(text="🧭 Экспедиция"), KeyboardButton(text="⏩ Скип времени")],
+        [KeyboardButton(text="🐉 Босс"), KeyboardButton(text="🔨 Кузница")],
+        [KeyboardButton(text="🐾 Питомцы"), KeyboardButton(text="🗼 Башня")],
+        [KeyboardButton(text="🔥 Стрик"), KeyboardButton(text="🏆 Топ")],
+        [KeyboardButton(text="💼 Профиль"), KeyboardButton(text="🖼 Картинки")],
+        [KeyboardButton(text="📱 Приложение"), KeyboardButton(text="⚙️ Админ")],
+    ]
+    return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True,
+                               input_field_placeholder="Выбери действие ⬇️")
+
+# --- Профиль: добавляем блок эндгейма ---
+_orig_profile_text_v3 = profile_text
+
+def profile_text(user_id):
+    base = _orig_profile_text_v3(user_id)
+    user = get_user(user_id)
+    if not user:
+        return base
+    pv = eg_passives(user)
+    st = eg_stats(user)
+    done = _json_col(user, "achievements")
+    pv_str = " ".join(f"+{v:g}% {STAT_NAMES[k]}" for k, v in pv.items() if v) or "нет"
+    return (base + "\n\n" +
+            "🐉 Э Н Д Г Е Й М\n"
+            f"🗼 Башня: этаж {st['tower']}\n"
+            f"🔥 Стрик: {int(user.get('streak_count', 0) or 0)} дн.\n"
+            f"🏆 Достижения: {len(done)}/{len(ACHIEVEMENTS)}\n"
+            f"🔨 Артефакты: {st['arts']}/12 • 🐾 Питомцы: {st['pets']}\n"
+            f"💪 Пассивы: {pv_str}")
+
+# --- Копка: пассивы артефактов и питомцев ---
+def perform_mine(user_id):
+    user = get_user(user_id)
+    if not user:
+        create_user(user_id, str(user_id))
+        user = get_user(user_id)
+    pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
+    loc = current_location(user)
+    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
+    pv = eg_passives(user)
+    ore_mult = potion_active(user, "ore")
+    luck_mult = potion_active(user, "luck")
+    xp_mult = potion_active(user, "xp")
+    mult = loc["mult"] * (1 + bonus_pct / 100) * ore_mult * (1 + pv["ore"] / 100)
+
+    collapse_pct = min(COLLAPSE_MAX_PCT, get_setting("collapse_percent", int(COLLAPSE_CHANCE_PCT * 10)) / 10.0 * loc["mult"])
+    if random.random() * 100 < collapse_pct:
+        lost_ores = {k: int(user.get(f"ore_{k}", 0) or 0)
+                     for k in ORE_KEYS if int(user.get(f"ore_{k}", 0) or 0) > 0}
+        lost_coins = int(user["balance"])
+        upd = {f"ore_{k}": 0 for k in lost_ores}
+        upd["balance"] = 0
+        if upd:
+            update_user(user_id, **upd)
+        text = "💥 ОБВАЛ ШАХТЫ!\n\nПотолок не выдержал — тебя завалило обломками!\n"
+        if lost_ores:
+            text += "\nПотерян весь рюкзак:\n" + "\n".join(f"{ORES[k]['name']} × {v}" for k, v in lost_ores.items()) + "\n"
+        else:
+            text += "Рюкзак был пуст — руда не пострадала.\n"
+        if lost_coins > 0:
+            text += f"\n💸 Из кармана высыпало {lost_coins} монет!"
+        dep = int(user.get("bank_deposit", 0) or 0)
+        if dep > 0:
+            text += f"\n🏦 Вклад в банке ({dep} монет) цел — банк защищает деньги!"
+        else:
+            text += "\n💡 Совет: держи часть монет в банке — «🏦 Банк»."
+        bump_quest(user_id, "mine")
+        return text
+
+    gained = {"stone": int(round((2 + pick["power"] // 5 + user["level"] - 1) * mult))}
+    base_chances = {"iron": 0.24, "copper": 0.16, "silver": 0.10,
+                    "gold": 0.06, "ruby": 0.045, "diamond": 0.028, "mithril": 0.018}
+    luck = (pick["power"] / 100 + (user["level"] - 1) / 50) * luck_mult * (1 + pv["luck"] / 100)
+    for key, base in base_chances.items():
+        cnt = 1 if random.random() < min(0.95, base * (1 + luck)) else 0
+        if key in ("iron", "copper") and cnt:
+            cnt = random.randint(1, 2)
+        gained[key] = int(round(cnt * mult)) if cnt else 0
+
+    total_xp = int(sum(gained[k] * ORES[k]["xp"] for k in gained) * xp_mult * (1 + pv["xp"] / 100))
+    upd = {f"ore_{k}": user.get(f"ore_{k}", 0) + v for k, v in gained.items()}
+    upd["total_mined"] = int(user.get("total_mined", 0) or 0) + sum(gained.values())
+
+    treasure = try_treasure(user, loc["mult"])
+    if treasure:
+        upd["balance"] = user["balance"] + int(treasure["coins"] * (1 + pv["coins"] / 100))
+        for k, v in treasure["ore"].items():
+            upd[f"ore_{k}"] = user.get(f"ore_{k}", 0) + v
+            gained[k] = gained.get(k, 0) + v
+        if treasure["gift"]:
+            grant_potion(user_id, treasure["gift"]["type"], treasure["gift"]["mult"],
+                         treasure["gift"]["minutes"])
+    update_user(user_id, **upd)
+
+    new_level, levelups = add_xp_and_level_up(user_id, user, total_xp)
+    text = f"⛏️ Локация: {loc['name']}"
+    if mult != 1.0:
+        text += f" (добыча ×{mult:g})"
+    text += "\n\nТы накопал (ушло в рюкзак):\n"
+    for k in ORE_KEYS:
+        if gained.get(k):
+            text += f"{ORES[k]['name']} × {gained[k]}\n"
+    text += f"\n📈 Получено опыта: {total_xp}"
+    if xp_mult != 1 or pv["xp"]:
+        tags = []
+        if xp_mult != 1:
+            tags.append(f"зелье ×{xp_mult}")
+        if pv["xp"]:
+            tags.append(f"артефакты +{pv['xp']:g}%")
+        text += " (" + ", ".join(tags) + ")"
+    text += "\n💡 Продай руду через «💰 Продать руду»"
+    if treasure:
+        text += "\n" + "\n".join(treasure_text_lines(treasure))
+    status_line = potions_status_line(get_user(user_id))
+    if status_line:
+        text += "\n" + status_line
+    if levelups > 0:
+        text += f"\n🎉 Новый уровень: {new_level}! Теперь руды будет больше."
+    text += try_char_drop(user_id)
+    fresh = achievement_check(user_id)
+    for ach in fresh:
+        text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
+    bump_quest(user_id, "mine")
+    return text
+
+# --- Продажа: пассив монет ---
+def perform_sell(user_id):
+    user = get_user(user_id)
+    if not user:
+        return "Сначала запусти бота через /start"
+    prices = get_prices()
+    pv = eg_passives(user)
+    coin_mult = potion_active(user, "coins")
+    lines, total = [], 0
+    zero = {}
+    for key in ORE_KEYS:
+        count = int(user.get(f"ore_{key}", 0) or 0)
+        zero[f"ore_{key}"] = 0
+        if count > 0:
+            money = int(count * prices.get(key, ORES[key]["price"]) * coin_mult * (1 + pv["coins"] / 100))
+            suffix = f" (зелье ×{coin_mult})" if coin_mult != 1 else ""
+            if pv["coins"]:
+                suffix += f" 🔨+{pv['coins']:g}%"
+            lines.append(f"{ORES[key]['name']} × {count} = {money} монет{suffix}")
+            total += money
+    if total == 0:
+        return "Рюкзак пуст! Сначала накопай руду через «⛏️ Накопать»."
+    zero["balance"] = user["balance"] + total
+    update_user(user_id, **zero)
+    bump_quest(user_id, "sell")
+    fresh = achievement_check(user_id)
+    extra = "".join(f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)" for ach in fresh)
+    return "Продано:\n" + "\n".join(lines) + f"\n\n💰 Итого получено: {total} монет!" + extra
+
+# ================= ВЕБ: эндпоинт эндгейма =================
+async def api_d3(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    action = data.get("action")
+    res = None
+    if action == "boss_attack":
+        res = boss_attack(uid)
+    elif action == "tower":
+        res = tower_climb(uid)
+    elif action == "streak":
+        res = streak_claim(uid)
+    elif action == "pet_egg":
+        res = pet_egg(uid)
+    elif action == "forge":
+        res = forge_craft(uid, int(data.get("idx", -1)))
+    elif action == "pet_feed":
+        res = pet_feed(uid, int(data.get("pet_id", 0)))
+    else:
+        return err("Не понял действие")
+    if res is None:
+        return err("Не получилось")
+    ok, text = res if isinstance(res, tuple) else (True, res)
+    if not ok:
+        return aio_web.json_response({"ok": False, "error": text})
+    u = get_user(uid)
+    return aio_web.json_response({"ok": True, "message": text, "balance": u["balance"]})
 
 
 async def main():
