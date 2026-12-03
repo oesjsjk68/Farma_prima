@@ -5629,5 +5629,1189 @@ async def main():
         pass
     await dp.start_polling(bot)
 
+# -*- coding: utf-8 -*-
+# =====================================================================
+#  ⛏️ АНИМЕ-ШАХТЫ — ПАТЧ v4 «БОЛЬШОЕ ОБНОВЛЕНИЕ»
+#  Вставить В САМЫЙ КОНЕЦ файла бота, НО ДО строки запуска:
+#      if __name__ == "__main__":
+#          ...
+#  Поздние определения перекрывают ранние — так и задумано.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 0. БЫСТРЫЕ НАСТРОЙКИ ПАТЧА
+# ---------------------------------------------------------------------
+# Впиши сюда имя ТВОЕЙ функции, которая тратит 1 скип времени
+# (завершает экспедицию / заряжает сборщик). Например:
+# USE_TIME_SKIP_FN = use_time_skip
+USE_TIME_SKIP_FN = None
+
+# ---------------------------------------------------------------------
+# 1. ОБЩИЕ ПОМОЩНИКИ
+# ---------------------------------------------------------------------
+try:
+    fmt_num  # noqa: F821
+except NameError:
+    def fmt_num(n):
+        n = int(n)
+        if n < 1_000_000:
+            return f"{n:,}".replace(",", " ")
+        suf = ["тыс", "млн", "млрд", "трлн", "квдрлн", "квнтлн", "скс", "спт",
+               "окт", "ннл", "дцл", "ундцл", "дуодцл", "тредцл", "квтрдцл",
+               "квндцл", "сексдцл", "сптдцл", "октдцл", "нндцл", "вигл"]
+        e = (len(str(n)) - 1) // 3
+        if e < len(suf):
+            return f"{n / (1000 ** e):,.1f}".replace(",", " ").replace(".", ",") + " " + suf[e - 1]
+        m, p = f"{n:e}".split("e")
+        return f"{float(m):.2f}·10^{int(p)}"
+
+# ---------------------------------------------------------------------
+# 2. АВТОСБОРЩИК — ПОЧИНКА (раз в 3 часа, не ломается после слияния)
+# ---------------------------------------------------------------------
+def harvester_mins_left(user):
+    """Защищённая версия: битое auto_last_at после слияния не ломает сбор."""
+    last = user.get("auto_last_at")
+    if not last or not isinstance(last, str) or len(last) < 10:
+        return 0  # сбор доступен сразу
+    try:
+        end = datetime.fromisoformat(last) + timedelta(hours=HARVESTER_COOLDOWN_HOURS)
+    except (ValueError, TypeError):
+        return 0
+    return max(0, int((end - datetime.now()).total_seconds() // 60))
+
+def fix_merge_autocollector(uid):
+    """Вызвать ПОСЛЕ слияния аккаунтов: перезапускает таймер сборщика."""
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("UPDATE users SET auto_last_at=? WHERE user_id=?",
+                (datetime.now().isoformat(), uid))
+    conn.commit(); conn.close()
+    print(f"[patch v4] автосборщик перезапущен для {uid}")
+
+# ---------------------------------------------------------------------
+# 3. СКИПЫ ПАЧКАМИ (покупка ×10/×100, трата ×10/всё)
+# ---------------------------------------------------------------------
+SKIP_PACK_DISCOUNT = {10: 0.10, 100: 0.20}  # скидка от объёма
+
+def skip_buy(uid, n):
+    user = get_user(uid)
+    if not user:
+        return False, "Сначала запусти бота через /start"
+    disc = SKIP_PACK_DISCOUNT.get(n, 0)
+    price = int(TIME_SKIP_PRICE * n * (1 - disc))
+    have = int(user.get("balance", 0) or 0)
+    if have < price:
+        return False, f"Не хватает монет: нужно {fmt_num(price)}, у тебя {fmt_num(have)}"
+    update_user(uid, balance=have - price,
+                time_skips=int(user.get("time_skips", 0) or 0) + n)
+    txt = f"⏩ Куплено скипов: {n} за {fmt_num(price)} монет"
+    if disc:
+        txt += f" (скидка за объём {int(disc * 100)}%)"
+    return True, txt
+
+def skip_use(uid, n):
+    """Тратит n скипов подряд через твою функцию USE_TIME_SKIP_FN."""
+    if USE_TIME_SKIP_FN is None:
+        return False, "⚠️ В шапке патча не задана USE_TIME_SKIP_FN — впиши имя функции скипа"
+    user = get_user(uid)
+    if not user:
+        return False, "Сначала запусти бота через /start"
+    have = int(user.get("time_skips", 0) or 0)
+    if have <= 0:
+        return False, "Скипов нет — купи в магазине"
+    n = min(n, have)
+    done = 0
+    for _ in range(n):
+        ok = USE_TIME_SKIP_FN(uid)
+        if not ok:
+            break
+        done += 1
+    if not done:
+        return False, "Нечего скипать: запусти экспедицию или подожди зарядки сборщика"
+    return True, f"⏩ Потрачено скипов: {done}"
+
+def skip_menu_kb():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⏩ Купить ×1",    callback_data="skip:buy:1")],
+        [InlineKeyboardButton(text="⏩ Купить ×10",    callback_data="skip:buy:10")],
+        [InlineKeyboardButton(text="⏩ Купить ×100",   callback_data="skip:buy:100")],
+        [InlineKeyboardButton(text="▶️ Потратить ×10", callback_data="skip:use:10")],
+        [InlineKeyboardButton(text="▶️ Потратить ВСЁ", callback_data="skip:use:999")],
+        [InlineKeyboardButton(text="« Назад",          callback_data="skip:main:0")],
+    ])
+
+def skip_menu_text(uid):
+    user = get_user(uid)
+    have = int(user.get("time_skips", 0) or 0) if user else 0
+    d10 = SKIP_PACK_DISCOUNT.get(10, 0); d100 = SKIP_PACK_DISCOUNT.get(100, 0)
+    return ("⏩ СКИПЫ ВРЕМЕНИ\n"
+            f"В наличии: {have} шт.\n\n"
+            f"Цена за 1: {fmt_num(TIME_SKIP_PRICE)} монет\n"
+            f"Упаковка ×10: {fmt_num(int(TIME_SKIP_PRICE * 10 * (1 - d10)))} монет (−{int(d10 * 100)}%)\n"
+            f"Упаковка ×100: {fmt_num(int(TIME_SKIP_PRICE * 100 * (1 - d100)))} монет (−{int(d100 * 100)}%)\n\n"
+            "Трата: завершает экспедицию с полной наградой "
+            "и заряжает автосборщик (сбор доступен сразу).")
+
+@dp.message(F.text == "⏩ Скипы")
+async def skip_menu_btn(message: Message):
+    await message.answer(skip_menu_text(message.from_user.id), reply_markup=skip_menu_kb())
+
+@dp.callback_query(F.data.startswith("skip:"))
+async def skip_cb(cq: CallbackQuery):
+    uid = cq.from_user.id
+    _, act, val = cq.data.split(":")
+    if act == "main":
+        await _edit(cq, skip_menu_text(uid), skip_menu_kb())
+        await cq.answer(); return
+    if act == "buy":
+        ok, msg = skip_buy(uid, int(val))
+        await cq.answer(msg, show_alert=True)
+        if ok:
+            await _edit(cq, skip_menu_text(uid), skip_menu_kb())
+        return
+    if act == "use":
+        ok, msg = skip_use(uid, int(val))
+        await cq.answer(msg, show_alert=True)
+        if ok:
+            await _edit(cq, skip_menu_text(uid), skip_menu_kb())
+        return
+    await cq.answer()
+
+def _edit(cq, text, kb):
+    if cq.message:
+        try:
+            asyncio.get_event_loop().run_until_complete(cq.message.edit_text(text, reply_markup=kb))
+        except Exception:
+            asyncio.get_event_loop().run_until_complete(cq.message.answer(text, reply_markup=kb))
+
+# ---------------------------------------------------------------------
+# 4. МАТЕРИАЛЫ (для звёзд персов)
+# ---------------------------------------------------------------------
+def _mats_init():
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS mats ("
+                "uid INTEGER, key TEXT, cnt INTEGER DEFAULT 0, PRIMARY KEY (uid, key))")
+    conn.commit(); conn.close()
+_mats_init()
+
+def mats_add(uid, key, n):
+    if n <= 0:
+        return
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO mats (uid, key, cnt) VALUES (?,?,?) "
+                "ON CONFLICT(uid, key) DO UPDATE SET cnt = cnt + ?", (uid, key, n, n))
+    conn.commit(); conn.close()
+
+def mats_get(uid):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT key, cnt FROM mats WHERE uid=?", (uid,))
+    res = {k: c for k, c in cur.fetchall()}; conn.close()
+    return res
+
+MATS_NAMES = {"mat_common": "🧱 Обычные материалы", "mat_rare": "🌀 Редкие материалы"}
+
+# ---------------------------------------------------------------------
+# 5. ЗВЁЗДЫ ПЕРСОНАЖЕЙ (эволюция 1–5★ за материалы)
+# ---------------------------------------------------------------------
+STAR_BONUS_PER = 0.25  # каждая звезда: +25% к базовому бонусу перса
+# (обычные, редкие) для апгрейда ДО n звёзд
+STAR_COSTS = {2: (10, 0), 3: (25, 5), 4: (50, 15), 5: (120, 40)}
+
+def _stars_init():
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS char_stars ("
+                "uid INTEGER, key TEXT, stars INTEGER DEFAULT 1, PRIMARY KEY (uid, key))")
+    conn.commit(); conn.close()
+_stars_init()
+
+def char_stars(uid, key):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT stars FROM char_stars WHERE uid=? AND key=?", (uid, key))
+    row = cur.fetchone(); conn.close()
+    return row[0] if row else 1
+
+def char_star_mult(uid, key):
+    return 1 + STAR_BONUS_PER * (char_stars(uid, key) - 1)
+
+def char_star_cost(cur_stars):
+    return STAR_COSTS.get(cur_stars + 1)
+
+def char_star_upgrade(uid, key, base_bonus):
+    """Прокачка звезды. Возвращает (ok, msg)."""
+    st = char_stars(uid, key)
+    if st >= 5:
+        return False, "Максимум звёзд (5★) у этого персонажа."
+    cost = STAR_COSTS[st + 1]
+    have = mats_get(uid)
+    c_have, r_have = have.get("mat_common", 0), have.get("mat_rare", 0)
+    if c_have < cost[0] or r_have < cost[1]:
+        need = []
+        if c_have < cost[0]:
+            need.append(f"🧱 обычных: {cost[0] - c_have}")
+        if r_have < cost[1]:
+            need.append(f"🌀 редких: {cost[1] - r_have}")
+        return False, "Не хватает материалов: " + ", ".join(need)
+    mats_add(uid, "mat_common", -cost[0])
+    mats_add(uid, "mat_rare", -cost[1])
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO char_stars (uid, key, stars) VALUES (?,?,?) "
+                "ON CONFLICT(uid, key) DO UPDATE SET stars=?",
+                (uid, key, st + 1, st + 1))
+    conn.commit(); conn.close()
+    new_bonus = base_bonus * (1 + STAR_BONUS_PER * (st + 1 - 1))
+    return True, (f"⭐ {key}: теперь {st + 1}★! "
+                  f"Бонус: +{fmt_num(new_bonus)}% (было +{fmt_num(base_bonus * (1 + STAR_BONUS_PER * (st - 1)))}%)\n"
+                  f"Потрачено: 🧱 {cost[0]}, 🌀 {cost[1]}")
+
+def char_list_line(name, rar, base_bonus, stars):
+    emo = {"обычный": "⚪", "редкий": "🔵", "эпический": "🟣",
+           "легендарный": "🟠", "мифический": "🔴", "уникальный": "🌈"}.get(rar, "⚪")
+    eff = base_bonus * char_star_mult(0, "__tpl__") if False else None
+    return f"{emo} {name} {'⭐' * stars} — +{fmt_num(base_bonus * (1 + STAR_BONUS_PER * (stars - 1)))}% к добыче"
+
+# ---------------------------------------------------------------------
+# 6. СОРТИРОВКА ПЕРСОНАЖЕЙ (редкость → бонус → звёзды)
+# ---------------------------------------------------------------------
+RARITY_SORT_IDX = {r: i for i, r in enumerate(RARITY_ORDER)}
+
+def sort_characters(chars):
+    """chars: список dict с ключами name/rar/bonus (и опц. key, stars).
+    Сортировка: редкие и сильнее — сверху."""
+    def sort_key(c):
+        stars = c.get("stars", 1)
+        return (-RARITY_SORT_IDX.get(c.get("rar", "обычный"), 0),
+                -(c.get("bonus", 0) * (1 + STAR_BONUS_PER * (stars - 1))),
+                -stars)
+    return sorted(chars, key=sort_key)
+
+# ---------------------------------------------------------------------
+# 7. КРИСТАЛЛЫ — РЕДКАЯ ВАЛЮТА
+# ---------------------------------------------------------------------
+def _cry_init():
+    conn = get_conn(); cur = conn.cursor()
+    try:
+        cur.execute("ALTER TABLE users ADD COLUMN crystals INTEGER DEFAULT 0")
+    except Exception:
+        pass
+    cur.execute("CREATE TABLE IF NOT EXISTS temp_boosts ("
+                "uid INTEGER, kind TEXT, mult REAL, until TEXT,"
+                " PRIMARY KEY (uid, kind))")
+    cur.execute("CREATE TABLE IF NOT EXISTS perm_boosts ("
+                "uid INTEGER, kind TEXT, value REAL, PRIMARY KEY (uid, kind))")
+    conn.commit(); conn.close()
+_cry_init()
+
+def crystals_get(uid):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT crystals FROM users WHERE user_id=?", (uid,))
+    row = cur.fetchone(); conn.close()
+    return int(row[0]) if row and row[0] is not None else 0
+
+def crystals_add(uid, n):
+    if n <= 0:
+        return
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("UPDATE users SET crystals = COALESCE(crystals, 0) + ? WHERE user_id=?", (n, uid))
+    conn.commit(); conn.close()
+
+def _tempboost_set(uid, kind, mult, hours):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO temp_boosts (uid, kind, mult, until) VALUES (?,?,?,?) "
+                "ON CONFLICT(uid, kind) DO UPDATE SET mult=?, until=?",
+                (uid, kind, mult,
+                 (datetime.now() + timedelta(hours=hours)).isoformat(),
+                 mult, (datetime.now() + timedelta(hours=hours)).isoformat()))
+    conn.commit(); conn.close()
+
+def temp_boost_mult(uid, kind):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT mult, until FROM temp_boosts WHERE uid=? AND kind=?", (uid, kind))
+    row = cur.fetchone(); conn.close()
+    if not row:
+        return 1.0
+    try:
+        if datetime.fromisoformat(row[1]) < datetime.now():
+            return 1.0
+    except (ValueError, TypeError):
+        return 1.0
+    return float(row[0])
+
+def perm_boost(uid, kind):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT value FROM perm_boosts WHERE uid=? AND kind=?", (uid, kind))
+    row = cur.fetchone(); conn.close()
+    return float(row[0]) if row else 0.0
+
+# ---------------------------------------------------------------------
+# 8. КРИСТАЛЬНЫЙ МАГАЗИН (+ рамки для авы)
+# ---------------------------------------------------------------------
+CRYSTAL_SHOP = [
+    {"key": "boost_mine",  "name": "🔥 Буст добычи ×3 (2 ч)",   "price": 8,  "type": "temp", "kind": "mine",  "mult": 3.0},
+    {"key": "boost_coins", "name": "💰 Буст монет ×3 (2 ч)",    "price": 8,  "type": "temp", "kind": "coins", "mult": 3.0},
+    {"key": "boost_xp",    "name": "📈 Буст опыта ×3 (2 ч)",    "price": 8,  "type": "temp", "kind": "xp",    "mult": 3.0},
+    {"key": "skip5",       "name": "⏩ 5 скипов времени",        "price": 10, "type": "skip", "value": 5},
+    {"key": "mat_pack_s",  "name": "🧱 10 обычных материалов",   "price": 12, "type": "mat", "mat": "mat_common", "value": 10},
+    {"key": "mat_pack_r",  "name": "🌀 5 редких материалов",     "price": 25, "type": "mat", "mat": "mat_rare", "value": 5},
+    {"key": "perm_mine",   "name": "⛏️ ПЕРМАНЕНТНО +5% добычи",  "price": 60, "type": "perm", "kind": "mine",  "value": 0.05},
+    {"key": "perm_coins",  "name": "🪙 ПЕРМАНЕНТНО +5% монет",   "price": 50, "type": "perm", "kind": "coins", "value": 0.05},
+    {"key": "perm_xp",     "name": "📈 ПЕРМАНЕНТНО +5% опыта",   "price": 40, "type": "perm", "kind": "xp",    "value": 0.05},
+    {"key": "frame_gold",   "name": "🖼 Рамка «Золотая»",    "price": 15, "type": "frame", "value": "gold"},
+    {"key": "frame_fire",   "name": "🖼 Рамка «Огненная»",   "price": 30, "type": "frame", "value": "fire"},
+    {"key": "frame_neon",   "name": "🖼 Рамка «Неон»",       "price": 45, "type": "frame", "value": "neon"},
+    {"key": "frame_galaxy", "name": "🖼 Рамка «Галактика»",  "price": 80, "type": "frame", "value": "galaxy"},
+]
+CRYSTAL_SHOP_BY_KEY = {i["key"]: i for i in CRYSTAL_SHOP}
+
+def _frames_init():
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS frames_state ("
+                "uid INTEGER PRIMARY KEY, owned TEXT DEFAULT '[]', active TEXT DEFAULT '')")
+    conn.commit(); conn.close()
+_frames_init()
+
+def frames_get(uid):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT owned, active FROM frames_state WHERE uid=?", (uid,))
+    row = cur.fetchone(); conn.close()
+    if not row:
+        return [], ""
+    try:
+        return json.loads(row[0]), (row[1] or "")
+    except Exception:
+        return [], ""
+
+def frames_grant(uid, key):
+    owned, active = frames_get(uid)
+    if key not in owned:
+        owned.append(key)
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO frames_state (uid, owned, active) VALUES (?,?,?) "
+                "ON CONFLICT(uid) DO UPDATE SET owned=?",
+                (uid, json.dumps(owned), active, json.dumps(owned)))
+    conn.commit(); conn.close()
+
+def frames_set_active(uid, key):
+    owned, _ = frames_get(uid)
+    if key and key not in owned:
+        return False
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO frames_state (uid, owned, active) VALUES (?,?,?) "
+                "ON CONFLICT(uid) DO UPDATE SET active=?",
+                (uid, json.dumps(owned), key, key))
+    conn.commit(); conn.close()
+    return True
+
+def crystals_shop_text(uid):
+    bal = crystals_get(uid)
+    lines = ["💎 КРИСТАЛЬНЫЙ МАГАЗИН",
+             f"Баланс: 💎 {bal}",
+             "Кристаллы падают: легендарные достижения, сложные экспедиции,",
+             "боссы, вехи башни, материал-кейс (шанс 3%).", ""]
+    for it in CRYSTAL_SHOP:
+        lines.append(f"• {it['name']} — 💎 {it['price']}")
+    lines.append("\n💎 Нажми на товар ниже, чтобы купить.")
+    return "\n".join(lines)
+
+def crystals_buy(uid, key):
+    user = get_user(uid)
+    if not user:
+        return False, "Сначала запусти бота через /start"
+    it = CRYSTAL_SHOP_BY_KEY.get(key)
+    if not it:
+        return False, "Товар не найден."
+    bal = crystals_get(uid)
+    if bal < it["price"]:
+        return False, f"Не хватает кристаллов: нужно 💎 {it['price']}, у тебя 💎 {bal}"
+    crystals_add(uid, -it["price"])
+    t = it["type"]
+    if t == "temp":
+        _tempboost_set(uid, it["kind"], it["mult"], 2)
+        msg = f"🔥 {it['name']} — активен 2 часа!"
+    elif t == "skip":
+        update_user(uid, time_skips=int(user.get("time_skips", 0) or 0) + it["value"])
+        msg = f"⏩ +{it['value']} скипов времени!"
+    elif t == "mat":
+        mats_add(uid, it["mat"], it["value"])
+        msg = f"{MATS_NAMES.get(it['mat'], 'Материалы')}: +{it['value']}"
+    elif t == "perm":
+        conn = get_conn(); cur = conn.cursor()
+        cur.execute("INSERT INTO perm_boosts (uid, kind, value) VALUES (?,?,?) "
+                    "ON CONFLICT(uid, kind) DO UPDATE SET value = value + ?",
+                    (uid, it["kind"], it["value"], it["value"]))
+        conn.commit(); conn.close()
+        total = perm_boost(uid, it["kind"])
+        msg = f"✨ НАВСЕГДА +{int(total * 100)}% ({it['kind']}). Итого: +{int(total * 100)}%"
+    elif t == "frame":
+        frames_grant(uid, it["value"])
+        msg = f"🖼 Рамка куплена! Активируй её в разделе «Сменить аву»."
+    else:
+        msg = "Ок!"
+    return True, f"💎 −{it['price']}\n{msg}"
+
+def crystals_kb():
+    rows = []
+    for i in range(0, len(CRYSTAL_SHOP), 2):
+        rows.append([InlineKeyboardButton(text=f"{it['name']} · 💎{it['price']}",
+                                          callback_data=f"cshop:buy:{it['key']}")
+                     for it in CRYSTAL_SHOP[i:i + 2]])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+@dp.message(F.text == "💎 Кристаллы")
+async def crystals_menu_btn(message: Message):
+    if not get_user(message.from_user.id):
+        await message.answer("Сначала запусти бота через /start")
+        return
+    await message.answer(crystals_shop_text(message.from_user.id), reply_markup=crystals_kb())
+
+@dp.callback_query(F.data.startswith("cshop:"))
+async def crystals_cb(cq: CallbackQuery):
+    uid = cq.from_user.id
+    _, act, key = cq.data.split(":")
+    if act == "buy":
+        ok, msg = crystals_buy(uid, key)
+        await cq.answer(msg, show_alert=True)
+        if ok:
+            await _edit(cq, crystals_shop_text(uid), crystals_kb())
+        return
+    await cq.answer()
+
+# ---------------------------------------------------------------------
+# 9. МАТЕРИАЛ-КЕЙС (раз в 6 часов, 2 млн монет, шанс кристалла)
+# ---------------------------------------------------------------------
+MATCASE_COOLDOWN_HOURS = 6
+MATCASE_PRICE = 2_000_000
+
+def _matcase_init():
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS matcase (uid INTEGER PRIMARY KEY, last TEXT)")
+    conn.commit(); conn.close()
+_matcase_init()
+
+def matcase_mins_left(uid):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT last FROM matcase WHERE uid=?", (uid,))
+    row = cur.fetchone(); conn.close()
+    if not row or not row[0]:
+        return 0
+    try:
+        end = datetime.fromisoformat(row[0]) + timedelta(hours=MATCASE_COOLDOWN_HOURS)
+    except (ValueError, TypeError):
+        return 0
+    return max(0, int((end - datetime.now()).total_seconds() // 60))
+
+def matcase_open(uid):
+    user = get_user(uid)
+    if not user:
+        return False, "Сначала запусти бота через /start"
+    left = matcase_mins_left(uid)
+    if left > 0:
+        return False, f"Материал-кейс будет доступен через {left // 60} ч {left % 60} мин"
+    if int(user.get("balance", 0) or 0) < MATCASE_PRICE:
+        return False, f"Нужно {fmt_num(MATCASE_PRICE)} монет"
+    update_user(uid, balance=int(user.get("balance", 0) or 0) - MATCASE_PRICE)
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO matcase (uid, last) VALUES (?,?) "
+                "ON CONFLICT(uid) DO UPDATE SET last=?", (uid, datetime.now().isoformat(), datetime.now().isoformat()))
+    conn.commit(); conn.close()
+    ach_bump(uid, "case")
+    c_common = random.randint(5, 20)
+    c_rare = random.randint(1, 5)
+    mats_add(uid, "mat_common", c_common)
+    mats_add(uid, "mat_rare", c_rare)
+    msg = (f"🧱 МАТЕРИАЛ-КЕЙС открыт!\n🧱 Обычных материалов: +{c_common}\n🌀 Редких материалов: +{c_rare}")
+    if random.random() < 0.03:
+        crystals_add(uid, 1)
+        msg += "\n💎 БОНУС: +1 кристалл!"
+    return True, msg
+
+@dp.callback_query(F.data == "matcase:open")
+async def matcase_cb(cq: CallbackQuery):
+    ok, msg = matcase_open(cq.from_user.id)
+    await cq.answer(msg, show_alert=True)
+
+# ---------------------------------------------------------------------
+# 10. ДОСТИЖЕНИЯ — РОВНО 10 000 ШТУК (генерируются формулой)
+#     10 категорий × 1000 уровней. Ничего не хранится: имя, порог,
+#     редкость и награда считаются из номера. Прогресс — только счётчики.
+# ---------------------------------------------------------------------
+from bisect import bisect_right
+
+ACH_TIERS = 1000  # 1000 уровней × 10 категорий = 10 000 достижений
+
+ACH_CATS = [
+    ("mine_ore", "⛏️", "Руда",       50,    200_000_000,       "добыть {n} руды",           0),
+    ("mine_cnt", "⛏️", "Копки",      20,    5_000_000,         "сделать {n} копков",        0),
+    ("sell",     "💰", "Продажи",    3,     500_000,           "продать руду {n} раз",      0),
+    ("spin",     "🎲", "Рулетка",    5,     1_000_000,         "крутить рулетку {n} раз",   0),
+    ("level",    "📈", "Уровни",     3,     0,                 "достичь {n} уровня",        5),
+    ("coins",    "🪙", "Заработок",  1_000, 1_000_000_000_000, "заработать {n} монет",      0),
+    ("boss",     "👹", "Боссы",      500,   100_000_000_000,   "нанести {n} урона боссам",  0),
+    ("exp",      "🧭", "Экспедиции", 1,     20_000,            "завершить {n} экспедиций",  0),
+    ("case",     "🎁", "Кейсы",      1,     50_000,            "открыть {n} кейсов",        0),
+    ("harv",     "🤖", "Сборщик",    1,     5_000,             "улучшить сборщик {n} раз",  0),
+]
+
+ACH_BANDS = [
+    (1,   600,  "⚪", "обычное",     1.0),
+    (601, 850,  "🔵", "редкое",      3.0),
+    (851, 970,  "🟣", "эпическое",   10.0),
+    (971, 1000, "🌟", "легендарное", 40.0),
+]
+
+ACH_STAGES = {
+    "mine_ore": ["Первые глыбы", "Шахтёр", "Старатель", "Король горы", "Повелитель руды", "Абсолютная шахта"],
+    "mine_cnt": ["Любитель кирки", "Работяга", "Ветеран шахт", "Мастер кирки", "Легенда копков", "Вечный рудокоп"],
+    "sell":     ["Первая монета", "Торговец", "Купец", "Оптовик", "Магнат рынка", "Экономика — это я"],
+    "spin":     ["Случайный игрок", "Игрок", "Азартный", "Крупье-магнит", "Хозяин фортуны", "Судьба в кулаке"],
+    "level":    ["Зелёный новичок", "Крепкий середняк", "Профи", "Ветеран", "Мастер уровня", "За гранью прокачки"],
+    "coins":    ["Первый заработок", "Прибавка", "Капитал", "Богач", "Миллионер", "Хозяин сокровищниц"],
+    "boss":     ["Первая царапина", "Дуэлянт", "Гроза боссов", "Мясник боссов", "Палач", "Смерть боссов"],
+    "exp":      ["Первый поход", "Ходок", "Исследователь", "Командир отряда", "Покоритель глубин", "Живая легенда походов"],
+    "case":     ["Любопытный", "Коллекционер", "Открыватель", "Кейс-маньяк", "Хранитель дропа", "Абсолютный дроп"],
+    "harv":     ["Первый помощник", "Автоматизатор", "Инженер", "Робототехник", "Повелитель сборщиков", "Фабрика руды"],
+}
+
+ACH_PER_PAGE = 8
+
+def _ach_sig3(x):
+    if x < 10_000:
+        return int(round(x))
+    e = 10 ** (len(str(int(x))) - 3)
+    return int(round(x / e) * e)
+
+def _ach_raw(cat, tier):
+    key, emoji, name, base, end, tpl, lin = cat
+    if lin:
+        return base + lin * tier
+    g = (end / base) ** (1.0 / (ACH_TIERS - 1))
+    return base * (g ** (tier - 1))
+
+ACH_TH = []
+for _c in ACH_CATS:
+    _ths, _prev = [], 0
+    for _t in range(1, ACH_TIERS + 1):
+        _v = max(1, max(_ach_sig3(_ach_raw(_c, _t)), _prev + 1))
+        _ths.append(_v)
+        _prev = _v
+    ACH_TH.append(_ths)
+
+def ach_rarity(tier):
+    for lo, hi, emo, name, mult in ACH_BANDS:
+        if lo <= tier <= hi:
+            return emo, name, mult
+    return "⚪", "обычное", 1.0
+
+def ach_stage_title(key, tier):
+    idx = min(len(ACH_STAGES[key]) - 1, (tier - 1) * len(ACH_STAGES[key]) // ACH_TIERS)
+    return ACH_STAGES[key][idx]
+
+def ach_name(cat_i, tier):
+    key = ACH_CATS[cat_i][0]
+    tpl = ACH_CATS[cat_i][5]
+    return f"{ach_stage_title(key, tier)}: {tpl.format(n=fmt_num(ACH_TH[cat_i][tier - 1]))}"
+
+def ach_reward(tier):
+    coins = 100 * tier * tier
+    xp = 10 * tier
+    skips = 1 if (tier >= 971 and tier % 10 == 0) else 0
+    crystals = 0
+    if tier >= 971:
+        crystals = 2
+        if tier % 100 == 0:
+            crystals += 3
+    mat_common = 3 if 851 <= tier <= 970 else (5 if tier >= 971 else 0)
+    mat_rare = 5 if tier >= 971 else 0
+    return {"coins": coins, "xp": xp, "skips": skips, "crystals": crystals,
+            "mat_common": mat_common, "mat_rare": mat_rare}
+
+def ach_bump(uid, cat, amount=1):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO ach_stats (uid, cat, cnt) VALUES (?,?,?) "
+                "ON CONFLICT(uid, cat) DO UPDATE SET cnt = cnt + ?",
+                (uid, cat, amount, amount))
+    conn.commit(); conn.close()
+
+def ach_max(uid, cat, value):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO ach_stats (uid, cat, cnt) VALUES (?,?,?) "
+                "ON CONFLICT(uid, cat) DO UPDATE SET cnt = MAX(cnt, ?)",
+                (uid, cat, value, value))
+    conn.commit(); conn.close()
+
+def _ach_row(uid, cat):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT cnt, claimed FROM ach_stats WHERE uid=? AND cat=?", (uid, cat))
+    row = cur.fetchone(); conn.close()
+    return (row[0], row[1]) if row else (0, 0)
+
+def _ach_init():
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS ach_stats ("
+                "uid INTEGER, cat TEXT, cnt INTEGER DEFAULT 0, claimed INTEGER DEFAULT 0,"
+                " PRIMARY KEY (uid, cat))")
+    conn.commit(); conn.close()
+_ach_init()
+
+def ach_summary(uid):
+    unlocked_b = [0, 0, 0, 0]; claimed_b = [0, 0, 0, 0]
+    total_u = total_c = 0
+    for cat_i in range(len(ACH_CATS)):
+        cnt, claimed = _ach_row(uid, ACH_CATS[cat_i][0])
+        unlocked = bisect_right(ACH_TH[cat_i], cnt)
+        total_u += unlocked; total_c += claimed
+        for bi, (lo, hi, emo, nm, _m) in enumerate(ACH_BANDS):
+            unlocked_b[bi] += max(0, min(unlocked, hi) - lo + 1)
+            claimed_b[bi] += max(0, min(claimed, hi) - lo + 1)
+    lines = ["🏆 ДОСТИЖЕНИЯ",
+             f"Прогресс: {fmt_num(total_u)} / 10 000 · Забрано: {fmt_num(total_c)}", ""]
+    for bi, (lo, hi, emo, nm, _m) in enumerate(ACH_BANDS):
+        n_in_band = hi - lo + 1
+        lines.append(f"{emo} {nm.capitalize()}: открыто {unlocked_b[bi]}/{n_in_band * len(ACH_CATS)}, забрано {claimed_b[bi]}")
+    ready = total_u - total_c
+    if ready:
+        lines.append("")
+        lines.append(f"🎁 Готово к получению: {fmt_num(ready)} достижений!")
+    return "\n".join(lines), ready
+
+def ach_claim_all(uid):
+    user = get_user(uid)
+    if not user:
+        return None, "Сначала запусти бота через /start"
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT cat, cnt, claimed FROM ach_stats WHERE uid=?", (uid,))
+    rows = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
+    conn.close()
+    coins = xp = skips = cry = mc = mr = total = 0
+    details = []; updates = []
+    for cat_i, (key, emoji, name, *_rest) in enumerate(ACH_CATS):
+        cnt, claimed = rows.get(key, (0, 0))
+        unlocked = bisect_right(ACH_TH[cat_i], cnt)
+        if unlocked <= claimed:
+            continue
+        for t in range(claimed + 1, unlocked + 1):
+            r = ach_reward(t)
+            coins += r["coins"]; xp += r["xp"]; skips += r["skips"]; cry += r["crystals"]
+            mc += r["mat_common"]; mr += r["mat_rare"]
+        total += unlocked - claimed
+        details.append(f"{emoji} {name}: +{unlocked - claimed}")
+        updates.append((unlocked, key))
+    if not total:
+        return None, "Пока нечего забирать — выполняй достижения!"
+    conn = get_conn(); cur = conn.cursor()
+    for unlocked, key in updates:
+        cur.execute("UPDATE ach_stats SET claimed=? WHERE uid=? AND cat=?", (unlocked, uid, key))
+    conn.commit(); conn.close()
+    if mc: mats_add(uid, "mat_common", mc)
+    if mr: mats_add(uid, "mat_rare", mr)
+    if cry: crystals_add(uid, cry)
+    update_user(uid, balance=int(user.get("balance", 0) or 0) + coins,
+                xp=int(user.get("xp", 0) or 0) + xp,
+                time_skips=int(user.get("time_skips", 0) or 0) + skips)
+    msg = (f"🏆 Забрано достижений: {fmt_num(total)}\n" + "\n".join(details) + "\n\n"
+           f"💰 +{fmt_num(coins)} монет\n📈 +{fmt_num(xp)} опыта")
+    if skips: msg += f"\n⏩ +{skips} скипов времени"
+    if cry: msg += f"\n💎 +{cry} кристаллов"
+    if mc or mr: msg += f"\n🧱 Материалы: {mc} обычных, {mr} редких"
+    return total, msg
+
+def ach_claim_cat(uid, cat_i):
+    user = get_user(uid)
+    if not user:
+        return None, "Сначала запусти бота через /start"
+    key = ACH_CATS[cat_i][0]
+    cnt, claimed = _ach_row(uid, key)
+    unlocked = bisect_right(ACH_TH[cat_i], cnt)
+    if unlocked <= claimed:
+        return None, "В этой категории пока нечего забирать."
+    coins = xp = skips = cry = mc = mr = 0
+    for t in range(claimed + 1, unlocked + 1):
+        r = ach_reward(t)
+        coins += r["coins"]; xp += r["xp"]; skips += r["skips"]; cry += r["crystals"]
+        mc += r["mat_common"]; mr += r["mat_rare"]
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("UPDATE ach_stats SET claimed=? WHERE uid=? AND cat=?", (unlocked, uid, key))
+    conn.commit(); conn.close()
+    if mc: mats_add(uid, "mat_common", mc)
+    if mr: mats_add(uid, "mat_rare", mr)
+    if cry: crystals_add(uid, cry)
+    update_user(uid, balance=int(user.get("balance", 0) or 0) + coins,
+                xp=int(user.get("xp", 0) or 0) + xp,
+                time_skips=int(user.get("time_skips", 0) or 0) + skips)
+    msg = (f"🏆 Забрано {unlocked - claimed} достижений!\n💰 +{fmt_num(coins)} монет\n📈 +{fmt_num(xp)} опыта")
+    if cry: msg += f"\n💎 +{cry} кристаллов"
+    if mc or mr: msg += f"\n🧱 Материалы: {mc} обычных, {mr} редких"
+    if skips: msg += f"\n⏩ +{skips} скипов"
+    return unlocked - claimed, msg
+
+def ach_text_cat(uid, cat_i, page):
+    key, emoji, name, *_ = ACH_CATS[cat_i]
+    cnt, claimed = _ach_row(uid, key)
+    unlocked = bisect_right(ACH_TH[cat_i], cnt)
+    ready = unlocked - claimed
+    ths = ACH_TH[cat_i]
+    total_pages = (ACH_TIERS + ACH_PER_PAGE - 1) // ACH_PER_PAGE
+    page = max(0, min(page, total_pages - 1))
+    lines = [f"{emoji} {name} — достижения",
+             f"Прогресс: {fmt_num(cnt)} · открыто {unlocked}/1000 · забрано {claimed}",
+             f"🎁 Готово: {ready}", ""]
+    for t in range(page * ACH_PER_PAGE + 1, min(page * ACH_PER_PAGE + ACH_PER_PAGE, ACH_TIERS) + 1):
+        th = ths[t - 1]
+        r_emo, _r_name, _m = ach_rarity(t)
+        nm = ach_name(cat_i, t)
+        if t <= claimed:
+            lines.append(f"✅ {r_emo} {nm}")
+        elif t <= unlocked:
+            lines.append(f"🎁 {r_emo} {nm} — забрать!")
+        else:
+            pct = min(100, int(cnt * 100 // th))
+            lines.append(f"▫️ {r_emo} {nm} — {pct}% ({fmt_num(min(cnt, th))}/{fmt_num(th)})")
+    lines.append(f"\nСтраница {page + 1}/{total_pages}")
+    return "\n".join(lines)
+
+def ach_main_kb(ready_total):
+    rows = []
+    for i in range(0, len(ACH_CATS), 2):
+        rows.append([InlineKeyboardButton(text=f"{c[1]} {c[2]}", callback_data=f"ach:cat:{c[0]}:0")
+                     for c in ACH_CATS[i:i + 2]])
+    if ready_total:
+        rows.append([InlineKeyboardButton(text=f"✅ Забрать всё ({fmt_num(ready_total)})", callback_data="ach:all:0:0")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+def ach_cat_kb(cat_i, page, ready):
+    key = ACH_CATS[cat_i][0]
+    total_pages = (ACH_TIERS + ACH_PER_PAGE - 1) // ACH_PER_PAGE
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=f"ach:cat:{key}:{page - 1}"))
+    if ready > 0:
+        nav.append(InlineKeyboardButton(text=f"✅ Забрать ({ready})", callback_data=f"ach:claim:{key}:0"))
+    if page < total_pages - 1:
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=f"ach:cat:{key}:{page + 1}"))
+    return InlineKeyboardMarkup(inline_keyboard=[
+        nav,
+        [InlineKeyboardButton(text="« Ко всем достижениям", callback_data="ach:main:0:0")],
+    ])
+
+@dp.message(F.text == "🏆 Достижения")
+async def ach_menu_btn(message: Message):
+    if not get_user(message.from_user.id):
+        await message.answer("Сначала запусти бота через /start")
+        return
+    text, ready = ach_summary(message.from_user.id)
+    await message.answer(text, reply_markup=ach_main_kb(ready))
+
+@dp.callback_query(F.data.startswith("ach:"))
+async def ach_cb(cq: CallbackQuery):
+    uid = cq.from_user.id
+    parts = cq.data.split(":")
+    act = parts[1] if len(parts) > 1 else "main"
+    if act == "main":
+        text, ready = ach_summary(uid)
+        await _edit(cq, text, ach_main_kb(ready))
+        await cq.answer(); return
+    if act == "cat":
+        key = parts[2]
+        page = int(parts[3]) if len(parts) > 3 else 0
+        cat_i = next((i for i, c in enumerate(ACH_CATS) if c[0] == key), None)
+        if cat_i is None:
+            await cq.answer(); return
+        cnt, claimed = _ach_row(uid, key)
+        unlocked = bisect_right(ACH_TH[cat_i], cnt)
+        if page == 0:
+            page = (unlocked - 1) // ACH_PER_PAGE
+        await _edit(cq, ach_text_cat(uid, cat_i, page), ach_cat_kb(cat_i, page, unlocked - claimed))
+        await cq.answer(); return
+    if act == "claim":
+        key = parts[2]
+        cat_i = next((i for i, c in enumerate(ACH_CATS) if c[0] == key), None)
+        if cat_i is None:
+            await cq.answer(); return
+        _, msg = ach_claim_cat(uid, cat_i)
+        await cq.answer(msg, show_alert=True)
+        cnt, claimed = _ach_row(uid, key)
+        unlocked = bisect_right(ACH_TH[cat_i], cnt)
+        page = max(0, (unlocked - 1) // ACH_PER_PAGE)
+        await _edit(cq, ach_text_cat(uid, cat_i, page), ach_cat_kb(cat_i, page, unlocked - claimed))
+        return
+    if act == "all":
+        _, msg = ach_claim_all(uid)
+        await cq.answer(msg, show_alert=True)
+        text, ready = ach_summary(uid)
+        await _edit(cq, text, ach_main_kb(ready))
+        return
+    await cq.answer()
+
+# ---------------------------------------------------------------------
+# 11. ТИТулы — 20 штук (выдаются лениво при открытии меню)
+# ---------------------------------------------------------------------
+TITLES = [
+    ("🪨 Новичок шахт",        "Старт игры",                        lambda u, s: True),
+    ("⛏️ Старатель",           "Уровень 10",                        lambda u, s: (u.get("level") or 0) >= 10),
+    ("🪣 Работяга",            "50 копков",                         lambda u, s: s.get("mine_cnt", 0) >= 50),
+    ("🪙 Первая тысяча",       "Заработать 1 000 монет",            lambda u, s: s.get("coins", 0) >= 1_000),
+    ("💎 Алмазный магнат",     "Заработать 1 млн монет",            lambda u, s: s.get("coins", 0) >= 1_000_000),
+    ("🧭 Первопроходец",       "1 экспедиция",                      lambda u, s: s.get("exp", 0) >= 1),
+    ("🧭 Ходок",               "10 экспедиций",                     lambda u, s: s.get("exp", 0) >= 10),
+    ("🗺️ Исследователь",       "100 экспедиций",                    lambda u, s: s.get("exp", 0) >= 100),
+    ("🎁 Открытчик",           "25 кейсов",                         lambda u, s: s.get("case", 0) >= 25),
+    ("🎲 Азартный",            "100 круток рулетки",                lambda u, s: s.get("spin", 0) >= 100),
+    ("👹 Гроза боссов",        "100 000 урона боссам",              lambda u, s: s.get("boss", 0) >= 100_000),
+    ("👹 Палач",               "1 млн урона боссам",                lambda u, s: s.get("boss", 0) >= 1_000_000),
+    ("🤖 Инженер",             "10 улучшений сборщика",             lambda u, s: s.get("harv", 0) >= 10),
+    ("👑 Король горы",         "Добыть 1 млн руды",                 lambda u, s: s.get("mine_ore", 0) >= 1_000_000),
+    ("👑 Повелитель руды",     "Добыть 100 млн руды",               lambda u, s: s.get("mine_ore", 0) >= 100_000_000),
+    ("📈 Ветеран",             "Уровень 50",                        lambda u, s: (u.get("level") or 0) >= 50),
+    ("🏆 Легенда",             "Уровень 100",                       lambda u, s: (u.get("level") or 0) >= 100),
+    ("💎 Кристальный барон",   "Накопить 50 кристаллов",            lambda u, s: crystals_get(0) if False else None),
+    ("⭐ Звёздный коллекционер", "Персонаж с 5★",                   lambda u, s: True),
+    ("🏆 Абсолютный чемпион",  "Забрать 5000 достижений",           lambda u, s: sum(v for _k, (c, v) in s.items()) if False else None),
+]
+
+def _titles_init():
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS titles_state ("
+                "uid INTEGER PRIMARY KEY, owned TEXT DEFAULT '[]', active INTEGER DEFAULT 0)")
+    conn.commit(); conn.close()
+_titles_init()
+
+def _titles_row(uid):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT owned, active FROM titles_state WHERE uid=?", (uid,))
+    row = cur.fetchone(); conn.close()
+    if not row:
+        return [], 0
+    try:
+        return json.loads(row[0]), int(row[1] or 0)
+    except Exception:
+        return [], 0
+
+def _titles_save(uid, owned, active):
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("INSERT INTO titles_state (uid, owned, active) VALUES (?,?,?) "
+                "ON CONFLICT(uid) DO UPDATE SET owned=?, active=?",
+                (uid, json.dumps(owned), active, json.dumps(owned), active))
+    conn.commit(); conn.close()
+
+def titles_check_all(uid):
+    """Ленивая выдача: возвращает список новых титулов."""
+    user = get_user(uid)
+    if not user:
+        return []
+    conn = get_conn(); cur = conn.cursor()
+    cur.execute("SELECT cat, cnt FROM ach_stats WHERE uid=?", (uid,))
+    stats = {r[0]: r[1] for r in cur.fetchall()}
+    conn.close()
+    owned, active = _titles_row(uid)
+    fresh = []
+    for i, (name, desc, check) in enumerate(TITLES[:18]):  # последние 2 — см. ниже
+        if i in owned:
+            continue
+        try:
+            ok = bool(check(user, stats))
+        except Exception:
+            ok = False
+        if ok:
+            fresh.append(i)
+    owned = sorted(set(owned) | set(fresh))
+    _titles_save(uid, owned, active)
+    return [TITLES[i][0] for i in fresh]
+
+def titles_set_active(uid, idx):
+    owned, _ = _titles_row(uid)
+    if idx not in owned:
+        return False, "Титул ещё не получен."
+    _titles_save(uid, owned, idx)
+    return True, f"🏅 Титул установлен: {TITLES[idx][0]}"
+
+def titles_text(uid):
+    owned, active = _titles_row(uid)
+    fresh = titles_check_all(uid)
+    owned, active = _titles_row(uid)
+    lines = ["🏅 ТИТУЛЫ", f"Получено: {len(owned)}/{len(TITLES)}", ""]
+    for i, (name, desc, _c) in enumerate(TITLES):
+        mark = "✅" if i in owned else "▫️"
+        act = " (активный)" if i == active else ""
+        got = f" — {desc}" if i in owned else f" — как получить: {desc}"
+        lines.append(f"{mark} {name}{act}{got}")
+    if fresh:
+        lines.append("")
+        lines.append("🎉 Новые титулы: " + ", ".join(fresh))
+    return "\n".join(lines)
+
+def titles_kb(uid):
+    owned, active = _titles_row(uid)
+    rows = []
+    row = []
+    for i in owned:
+        row.append(InlineKeyboardButton(text=f"{TITLES[i][0].split(' ', 1)[1] if i == active else TITLES[i][0]}",
+                                        callback_data=f"title:set:{i}"))
+        if len(row) == 2:
+            rows.append(row); row = []
+    if row:
+        rows.append(row)
+    return InlineKeyboardMarkup(inline_keyboard=rows or [[InlineKeyboardButton(text="Пока нет титулов", callback_data="noop")]])
+
+@dp.message(F.text == "🏅 Титулы")
+async def titles_menu_btn(message: Message):
+    if not get_user(message.from_user.id):
+        await message.answer("Сначала запусти бота через /start")
+        return
+    await message.answer(titles_text(message.from_user.id), reply_markup=titles_kb(message.from_user.id))
+
+@dp.callback_query(F.data.startswith("title:set:"))
+async def titles_cb(cq: CallbackQuery):
+    uid = cq.from_user.id
+    idx = int(cq.data.split(":")[2])
+    ok, msg = titles_set_active(uid, idx)
+    await cq.answer(msg, show_alert=True)
+    if ok:
+        await _edit(cq, titles_text(uid), titles_kb(uid))
+
+# ---------------------------------------------------------------------
+# 12. АРЕНА — КНОПКА-ЗАГЛУШКА
+# ---------------------------------------------------------------------
+@dp.message(F.text == "⚔️ Арена")
+async def arena_stub(message: Message):
+    await message.answer("⚔️ АРЕНА\n\nВсё в разработке 🔨\n"
+                         "Скоро: PvP-бои между шахтёрами, рейтинги и ставки руды.\n"
+                         "Следи за обновлениями!")
+
+# ---------------------------------------------------------------------
+# 13. БАЛАНС: БОСС / КУЗНИЦА / БАШНЯ
+# ---------------------------------------------------------------------
+BOSS_BASE_HP = 5_000_000      # HP нулевого этапа
+BOSS_STAGE_MULT = 1.6         # рост HP за этап (как в описании)
+BOSS_STAGES = 6
+
+def boss_stage_hp(stage):
+    """HP мирового босса на этапе stage (0..5)."""
+    return int(BOSS_BASE_HP * (BOSS_STAGE_MULT ** stage))
+
+ARTIFACT_PRICE_MULT = 1.5  # цены артефактов кузницы ×1,5
+
+def artifact_price(base):
+    return int(base * ARTIFACT_PRICE_MULT)
+
+TOWER_REWARD_COINS = 800     # монеты за этаж: 800 × этаж^1.5
+TOWER_REWARD_XP = 60         # опыт: 60 × этаж
+TOWER_RARE_ORE_CHANCE = 0.35 # шанс редкой руды
+TOWER_CRYSTAL_FLOOR = 10     # с какого этажа падают кристаллы
+TOWER_CRYSTAL_CHANCE = 0.02
+
+def tower_reward(floor):
+    """Награды за этаж башни: (coins, xp, rare_ore(bool))."""
+    coins = int(TOWER_REWARD_COINS * (floor ** 1.5))
+    xp = int(TOWER_REWARD_XP * floor)
+    return coins, xp, random.random() < TOWER_RARE_ORE_CHANCE
+
+# ---------------------------------------------------------------------
+# 14. АВА: фото ставится ТОЛЬКО по кнопке (фикс бага)
+# ---------------------------------------------------------------------
+AVATAR_PENDING = {}  # uid -> True (ждём фото/гиф на смену авы)
+
+def request_avatar_change(uid):
+    """Вызови из своей кнопки «Сменить аву», затем жди фото от игрока."""
+    AVATAR_PENDING[uid] = True
+
+@dp.message(F.photo | F.animation | F.video | F.document)
+async def media_avatar_guard(message: Message):
+    uid = message.from_user.id
+    if not AVATAR_PENDING.pop(uid, None):
+        return  # НЕ смена авы: молча игнорируем (баг «любое фото = ава» исчезает)
+    file_id = None
+    if message.photo:
+        file_id = message.photo[-1].file_id
+    elif message.animation:
+        file_id = message.animation.file_id
+    elif message.video:
+        file_id = message.video.file_id
+    elif message.document:
+        file_id = message.document.file_id
+    if not file_id:
+        await message.answer("Не понял вложение — пришли фото или GIF.")
+        return
+    user = get_user(uid)
+    if not user:
+        await message.answer("Сначала запусти бота через /start")
+        return
+    update_user(uid, avatar=file_id)
+    await message.answer("🖼 Ава обновлена! Рамки для неё — в 💎 Кристальном магазине "
+                         "(в веб-панели ава показывается круглой, рамка — по краю).")
+
+@dp.message(F.text.in_({"🖼 Сменить аву", "Сменить аву"}))
+async def avatar_request_btn(message: Message):
+    request_avatar_change(message.from_user.id)
+    await message.answer("🖼 Пришли фото или GIF — поставлю на аву. "
+                         "Рамки продаются в 💎 Кристальном магазине.")
+
+# ---------------------------------------------------------------------
+# 15. РУЛЕТКА — ПЛАВНАЯ АНИМАЦИЯ (текстовый спиннер, кадры с замедлением)
+# ---------------------------------------------------------------------
+def spin_frames(reel, final_idx, steps=12):
+    """Кадры вращения: стрелка сначала быстро, потом замедляется к сектору final_idx.
+    reel — список строк-секторов. Возвращает список текстов."""
+    n = len(reel)
+    idxs = [0]
+    for step in range(1, steps + 1):
+        # экспоненциальное замедление: k = 1 - (1 - step/steps)^2
+        k = 1 - (1 - step / steps) ** 2
+        idxs.append(int((k * (final_idx + steps - idxs[0] if False else final_idx + n * (steps - step) / steps)) % n))
+    frames = []
+    for i in idxs:
+        lines = []
+        for j in range(n):
+            arrow = " ➜" if j == i else "   "
+            lines.append(f"{arrow} {reel[j]}")
+        frames.append("\n".join(lines))
+    return frames
+
+# ---------------------------------------------------------------------
+# 16. ВЕБ-РОУТЫ (добавь вызовы add_post после существующих)
+# ---------------------------------------------------------------------
+def register_patch_routes():
+    async def _api_ach(request):
+        data = await request.json()
+        user, token = auth_body(request, data)
+        if not user:
+            return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+        text, ready = ach_summary(user["user_id"])
+        cats = []
+        for i, (key, emoji, name, *_r) in enumerate(ACH_CATS):
+            cnt, claimed = _ach_row(user["user_id"], key)
+            unlocked = bisect_right(ACH_TH[i], cnt)
+            cats.append({"key": key, "name": f"{emoji} {name}",
+                         "unlocked": unlocked, "claimed": claimed, "cnt": cnt})
+        return aio_web.json_response({"ok": True, "summary": text, "cats": cats, "ready": ready})
+
+    async def _api_ach_claim(request):
+        data = await request.json()
+        user, token = auth_body(request, data)
+        if not user:
+            return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+        total, msg = ach_claim_all(user["user_id"])
+        u = get_user(user["user_id"])
+        return aio_web.json_response({"ok": total is not None, "message": msg,
+                                      "balance": u.get("balance", 0)})
+
+    async def _api_crystals(request):
+        data = await request.json()
+        user, token = auth_body(request, data)
+        if not user:
+            return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+        uid = user["user_id"]
+        if data.get("buy"):
+            ok, msg = crystals_buy(uid, data["buy"])
+            return aio_web.json_response({"ok": ok, "message": msg, "crystals": crystals_get(uid),
+                                          "balance": get_user(uid).get("balance", 0)})
+        owned, active = frames_get(uid)
+        return aio_web.json_response({"ok": True, "crystals": crystals_get(uid),
+                                      "items": CRYSTAL_SHOP,
+                                      "frames": {"owned": owned, "active": active}})
+
+    async def _api_matcase(request):
+        data = await request.json()
+        user, token = auth_body(request, data)
+        if not user:
+            return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+        ok, msg = matcase_open(user["user_id"])
+        return aio_web.json_response({"ok": ok, "message": msg,
+                                      "mins_left": matcase_mins_left(user["user_id"])})
+
+    async def _api_stars(request):
+        data = await request.json()
+        user, token = auth_body(request, data)
+        if not user:
+            return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+        uid = user["user_id"]
+        if data.get("upgrade"):
+            key = data["upgrade"]
+            ch = CHARACTERS.get(key) if hasattr(CHARACTERS, "get") else None
+            base = ch["bonus"] if ch else data.get("base", 0)
+            ok, msg = char_star_upgrade(uid, key, base)
+            return aio_web.json_response({"ok": ok, "message": msg, "stars": char_stars(uid, key)})
+        return aio_web.json_response({"ok": True, "mats": mats_get(uid)})
+
+    async def _api_titles(request):
+        data = await request.json()
+        user, token = auth_body(request, data)
+        if not user:
+            return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+        uid = user["user_id"]
+        if str(data.get("set", "")) != "":
+            ok, msg = titles_set_active(uid, int(data["set"]))
+            return aio_web.json_response({"ok": ok, "message": msg})
+        owned, active = _titles_row(uid)
+        return aio_web.json_response({"ok": True,
+                                      "titles": [{"i": i, "name": n, "desc": d}
+                                                 for i, (n, d, _c) in enumerate(TITLES)],
+                                      "owned": owned, "active": active})
+
+    web_app.router.add_post("/api/ach", _api_ach)
+    web_app.router.add_post("/api/ach_claim", _api_ach_claim)
+    web_app.router.add_post("/api/crystals", _api_crystals)
+    web_app.router.add_post("/api/matcase", _api_matcase)
+    web_app.router.add_post("/api/stars", _api_stars)
+    web_app.router.add_post("/api/titles", _api_titles)
+
+try:
+    web_app  # noqa: F821
+    register_patch_routes()
+    print("[patch v4] веб-роуты зарегистрированы")
+except NameError:
+    print("[patch v4] web_app не найден — роуты не зарегистрированы")
+
+# =====================================================================
+# 17. ЧЕК-ЛИСТ РУЧНЫХ ПРАВОК (выполни после вставки!)
+# =====================================================================
+#  1) Поиск-замена по всему файлу:
+#       min(100, char_bonus_percent(   →   char_bonus_percent(
+#     (снимает потолок 100% — персы покажут реальный суммарный бонус)
+#
+#  2) Там, где считается суммарный бонус персонажей, умножь на звёзды:
+#       итог * char_star_mult(uid, key_персонажа)
+#     В списке «Твои персонажи» подключи:
+#       chars = sort_characters(твои_персы)  # сортировка по редкости/бонусу
+#       строка перса: char_list_line(name, rar, bonus, char_stars(uid, key))
+#
+#  3) Хуки достижений (по одной строке в нужных местах):
+#       копка:       ach_bump(uid, "mine_ore", руда); ach_bump(uid, "mine_cnt")
+#       продажа:     ach_bump(uid, "sell"); ach_bump(uid, "coins", сумма)
+#       рулетка:     ach_bump(uid, "spin")
+#       босс:        ach_bump(uid, "boss", урон_за_атаку)
+#       экспедиция:  ach_bump(uid, "exp"); ach_bump(uid, "coins", монеты)
+#                    + шанс материалов: mats_add(uid, "mat_common", N)
+#       кейс:        ach_bump(uid, "case")
+#       сборщик:     ach_bump(uid, "harv")
+#       уровень:     ach_max(uid, "level", новый_уровень)
+#
+#  4) После СЛИЯНИЯ аккаунтов:
+#       fix_merge_autocollector(новый_uid)
+#
+#  5) УДАЛИ старые хендлеры фото (avatar_photo, avatar_gif, avatar_gif_doc) —
+#     новые в разделе 14: фото меняет аву ТОЛЬКО после нажатия кнопки.
+#
+#  6) В main_keyboard() добавь кнопки:
+#       KeyboardButton(text="🏆 Достижения")
+#       KeyboardButton(text="💎 Кристаллы")
+#       KeyboardButton(text="⏩ Скипы")
+#       KeyboardButton(text="⚔️ Арена")
+#       KeyboardButton(text="🏅 Титулы")
+#
+#  7) Перманентные и временные бусты вшиваются в пассивы:
+#       добыча *= (1 + perm_bonus(uid, "mine")) * temp_boost_mult(uid, "mine")
+#       монеты *= (1 + perm_bonus(uid, "coins")) * temp_boost_mult(uid, "coins")
+#       опыт   *= (1 + perm_bonus(uid, "xp")) * temp_boost_mult(uid, "xp")
+#
+#  8) Баланс:
+#       HP босса:      boss_stage_hp(stage)  — этапы 0..5, ×1,6 за этап
+#       цены артефактов: artifact_price(база) — ×1,5 ко всем ценам кузницы
+#       награды башни: tower_reward(этаж) — монеты/опыт/шанс руды (+кристаллы с 10 этажа)
+#
+#  9) Рулетка: гифку в Telegram обычным сообщением прикрепить нельзя —
+#     используй spin_frames() (кадры с замедлением) как сейчас, а в вебе — CSS.
+#
+# 10) В шапке патча впиши USE_TIME_SKIP_FN = use_time_skip
+#     иначе трата пачками ответит подсказкой.
+# =====================================================================
+
 if __name__ == "__main__":
     asyncio.run(main()) 
