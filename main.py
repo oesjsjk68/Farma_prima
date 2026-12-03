@@ -3064,7 +3064,7 @@ function openModal(kind,idx){
 async function act(ep,extra){
  let d;
  try{d=await api(ep,extra?Object.assign({token:TOKEN},extra):{token:TOKEN})}catch(e){return}
- toast(d.message||d.error||'Готово');
+if(ep !=='mine')toast(d.message||d.error||'Готово');
  if(d.ok){
   const m=d.message||'';
   if(m.indexOf('ДЖЕКПОТ')>=0||m.indexOf('Джекпот')>=0){SND.jackpot();jpShow()}
