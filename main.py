@@ -100,18 +100,15 @@ HARVESTER_MINUTES_PER_LEVEL = 5  # ур. N = фарм как за 5*N минут
 HARVESTER_BASE_PRICE = 25000000
 
 def auto_next_price(lvl):
-    """Цена уровня lvl: 25000, 50000, 75000... (линейно, чтобы 30 ур. были достижимы)."""
+    """Цена апгрейда на уровень lvl (линейно): base * lvl."""
+    return HARVESTER_BASE_PRICE * lvl
+
+def harvester_price(lvl):
+    """Цена покупки/апгрейда сборщика до уровня lvl (бот и веб считают одинаково)."""
     return HARVESTER_BASE_PRICE * lvl
 
 def harvester_minutes(lvl):
     return HARVESTER_MINUTES_PER_LEVEL * lvl
-
-def harvester_mins_left(user):
-    last = user.get("auto_last_at")
-    if not last:
-        return 0
-    end = datetime.fromisoformat(last) + timedelta(hours=HARVESTER_COOLDOWN_HOURS)
-    return max(0, int((end - datetime.now()).total_seconds() // 60))
 
 # --- СКИП ВРЕМЕНИ ---
 TIME_SKIP_PRICE = 1500000000
@@ -757,7 +754,7 @@ def _mine_roll(level, pick, mult):
     """Одна «ходка» копания: возвращает словарь добычи (та же математика, что в perform_mine)."""
     gained = {"stone": int(round((2 + pick["power"] // 5 + level - 1) * mult))}
     base_chances = {"iron": 0.24, "copper": 0.16, "silver": 0.10,
-                    "gold": 0.06, "ruby": 0.045, "diamond": 0.0028, "mithril": 0.0018}
+                    "gold": 0.06, "ruby": 0.045, "diamond": 0.028, "mithril": 0.018}
     luck = pick["power"] / 100 + (level - 1) / 50
     for key, base in base_chances.items():
         cnt = 1 if random.random() < min(0.95, base * (1 + luck)) else 0
@@ -928,24 +925,6 @@ def generate_login_code(user_id: int) -> str:
     return code
 
 # ================= КЛАВИАТУРЫ =================
-def main_keyboard():
-    kb = []
-    if PANEL_URL:
-        kb.append([KeyboardButton(text="📱 Открыть игру", web_app=WebAppInfo(url=PANEL_URL))])
-    kb += [
-        [KeyboardButton(text="⛏️ Накопать"), KeyboardButton(text="💰 Продать руду")],
-        [KeyboardButton(text="🎁 Бонус"), KeyboardButton(text="📦 Кейс")],
-        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎲 Рулетка")],
-        [KeyboardButton(text="🗺 Шахты"), KeyboardButton(text="🧙 Персонажи")],
-        [KeyboardButton(text="🤖 Автосборщик"), KeyboardButton(text="🎯 Задания")],
-        [KeyboardButton(text="🧭 Экспедиция"), KeyboardButton(text="⏩ Скип времени")],
-        [KeyboardButton(text="🏆 Топ"), KeyboardButton(text="💼 Профиль")],
-        [KeyboardButton(text="🖼 Картинки"), KeyboardButton(text="📱 Приложение")],
-        [KeyboardButton(text="⚙️ Админ")],
-    ]
-    return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True,
-                               input_field_placeholder="Выбери действие ⬇️")
-
 def shop_keyboard():
     kb = [[KeyboardButton(text=f"⚒️ Купить {p['name']}")] for p in PICKAXES if p["price"] > 0]
     kb.append([KeyboardButton(text="🤖 Купить автосборщик"), KeyboardButton(text="⏩ Купить скип времени")])
@@ -1082,107 +1061,6 @@ def current_location(user):
         loc = LOCATIONS[0]
     return loc
 
-# --- Ядро: копать (с локациями и персонажами) ---
-def perform_mine(user_id):
-    user = get_user(user_id)
-    if not user:
-        create_user(user_id, str(user_id))
-        user = get_user(user_id)
-    pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
-    loc = current_location(user)
-    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
-    mult = loc["mult"] * (1 + bonus_pct / 100)
-    gained = {"stone": int(round((2 + pick["power"] // 5 + user["level"] - 1) * mult))}
-    base_chances = {"iron": 0.24, "copper": 0.16, "silver": 0.10,
-                    "gold": 0.06, "ruby": 0.045, "diamond": 0.028, "mithril": 0.018}
-    luck = pick["power"] / 100 + (user["level"] - 1) / 50
-    for key, base in base_chances.items():
-        cnt = 1 if random.random() < min(0.95, base * (1 + luck)) else 0
-        if key in ("iron", "copper") and cnt:
-            cnt = random.randint(1, 2)
-        gained[key] = int(round(cnt * mult)) if cnt else 0
-    total_xp = sum(gained[k] * ORES[k]["xp"] for k in gained)
-    upd = {f"ore_{k}": user.get(f"ore_{k}", 0) + v for k, v in gained.items()}
-    update_user(user_id, **upd)
-    new_level, levelups = add_xp_and_level_up(user_id, user, total_xp)
-    text = f"⛏️ Локация: {loc['name']}"
-    if mult != 1.0:
-        text += f" (добыча ×{mult:g})"
-    text += "\n\nТы накопал (ушло в рюкзак):\n"
-    for k in ORE_KEYS:
-        if gained.get(k):
-            text += f"{ORES[k]['name']} × {gained[k]}\n"
-    text += f"\n📈 Получено опыта: {total_xp}"
-    text += "\n💡 Продай руду через «💰 Продать руду»"
-    if levelups > 0:
-        text += f"\n🎉 Новый уровень: {new_level}! Теперь руды будет больше."
-    text += try_char_drop(user_id)
-    bump_quest(user_id, "mine")
-    return text
-
-def perform_sell(user_id):
-    user = get_user(user_id)
-    if not user:
-        return "Сначала запусти бота через /start"
-    prices = get_prices()
-    lines, total = [], 0
-    zero = {}
-    for key in ORE_KEYS:
-        count = int(user.get(f"ore_{key}", 0) or 0)
-        zero[f"ore_{key}"] = 0
-        if count > 0:
-            money = count * prices.get(key, ORES[key]["price"])
-            lines.append(f"{ORES[key]['name']} × {count} = {money} монет")
-            total += money
-    if total == 0:
-        return "Рюкзак пуст! Сначала накопай руду через «⛏️ Накопать»."
-    zero["balance"] = user["balance"] + total
-    update_user(user_id, **zero)
-    bump_quest(user_id, "sell")
-    return "Продано:\n" + "\n".join(lines) + f"\n\n💰 Итого получено: {total} монет!"
-
-
-# --- Ядро: профиль ---
-def profile_text(user_id):
-    user = get_user(user_id)
-    if not user:
-        return "Сначала запусти бота через /start"
-    pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
-    needed = xp_needed_for_next_level(user["level"])
-    filled = max(0, min(10, int(user["xp"] * 10 // needed))) if needed else 10
-    bar = "▰" * filled + "▱" * (10 - filled)
-    backpack = ", ".join(
-        f"{ORES[key]['name']} × {user.get(f'ore_{key}', 0)}"
-        for key in ORE_KEYS if user.get(f"ore_{key}", 0) > 0
-    ) or "пусто"
-    discount, base, jackpot = get_discount(user_id)
-    charge_line = "⚡ Копка: без ограничений — копай сколько хочешь!"
-    h_lvl = user.get("auto_level") or 0
-    harv_line = "🤖 Сборщик: " + (f"ур. {h_lvl} ({'готов' if harvester_mins_left(user) == 0 else 'на перезарядке'})" if h_lvl else "нет")
-    exp_line = "🧭 Экспедиция: " + ("отряд в пути" if user.get("exp_tier") else "не начата")
-    chars = get_user_characters(user_id)
-    text = (
-        f"👤 П Р О Ф И Л Ь\n\n"
-        f"🧑 Игрок: {user['username']}\n"
-        f"🏅 Уровень: {user['level']}   📊 Опыт: {user['xp']} / {needed}\n"
-        f"{bar}\n\n"
-        f"💰 Баланс: {user['balance']} монет\n"
-        f"⛏️ Кирка: {pick['name']} (сила {pick['power']})\n"
-        f"🗺 Локация: {current_location(user)['name']}\n"
-        f"{charge_line}\n\n"
-        f"🎒 Рюкзак: {backpack}\n"
-        f"🎭 Коллекция: {len(chars)} персонажей (+{min(100, char_bonus_percent(chars))}% к добыче)\n\n"
-        f"🏷 Скидка: {discount}%" + (f" (базовая {base}% + джекпот {jackpot}%)" if jackpot else "") + "\n"
-        f"⏰ Бонус: {'доступен' if can_bonus(user) else 'ещё не скоро'}\n"
-        f"📦 Кейс: {'доступен' if can_case(user) else 'уже открыт сегодня'}\n"
-        f"🎲 Рулетка: {'открыта' if user['level'] >= ROULETTE_MIN_LEVEL else f'с {ROULETTE_MIN_LEVEL} уровня'}\n"
-        f"{harv_line}\n"
-        f"{exp_line}\n"
-        f"⏩ Скипы времени: {user.get('time_skips', 0) or 0}\n\n"
-        f"🖼 Аватарка: пришли боту своё фото. 🎞 GIF-аватар — только с 100 уровня!"
-    )
-    return text
-
 # ================= HTML ДЛЯ ПАНЕЛИ =================
 
 def inventory_html(user):
@@ -1281,29 +1159,6 @@ async def cmd_short_balance(message: Message):
 @dp.message(Command("бо"))
 async def cmd_short_bonus(message: Message):
     await bonus_action(message)
-
-@dp.message(Command("help"))
-async def cmd_help(message: Message):
-    text = (
-        "📜 Список команд:\n"
-        "/копать — Добыть руду\n"
-        "/профиль — Баланс и рюкзак (коротко: /б)\n"
-        "/продать — Продать руду\n"
-        "/бонус — Получить бонус (коротко: /бо)\n"
-        "/кейс — Открыть ежедневный кейс\n"
-        "/топ — Лучшие игроки\n"
-        "/магазин — Магазин кирок\n"
-        "/рулетка — Играть в рулетку\n"
-        "/история — История покупок кирок\n"
-        "/скидка — Твоя текущая скидка\n"
-        "/возврат — Вернуть последнюю покупку (15 мин)\n"
-        "/промокод — Активировать промокод\n"
-        "/передать — Перевести монеты игроку\n"
-        "/panel — Открыть приложение (ссылка без кода)\n"
-        "/команды — Этот список\n"
-        "/admin — Админ-панель (только для админов)"
-    )
-    await message.answer(text, reply_markup=main_keyboard())
 
 @dp.message(Command("промокод"))
 async def cmd_promo(message: Message):
@@ -2432,7 +2287,7 @@ async def admin_steps(message: Message):
         return
 
     if step == "give_type":
-        types = ("money", "xp", "level", "auto", "ore_stone", "ore_iron", "ore_copper", "ore_gold")
+        types = ("money", "xp", "level", "auto", "charges", "ore_stone", "ore_iron", "ore_copper", "ore_gold")
         if text not in types:
             await message.answer("❌ Напиши одно из: money, xp, level, auto, charges, ore_stone, ore_iron, ore_copper, ore_gold")
             return
@@ -2921,70 +2776,10 @@ async def text_commands(message: Message):
             "копать, продать, профиль, бонус, кейс, топ, магазин, рулетка, приложение"
         )
 
-@dp.message(F.photo)
-async def avatar_photo(message: Message):
-    user = get_user(message.from_user.id)
-    if not user:
-        await message.answer("Сначала запусти бота через /start — потом присылай фото :)")
-        return
-    fid = message.photo[-1].file_id
-    old_gif = os.path.join(IMG_DIR, f"avatar_{user['user_id']}.gif")
-    if os.path.exists(old_gif):
-        try:
-            os.remove(old_gif)
-        except OSError:
-            pass
-    try:
-        tgfile = await bot.get_file(fid)
-        dest = os.path.join(IMG_DIR, f"avatar_{user['user_id']}.jpg")
-        await bot.download_file(tgfile.file_path, dest)
-    except Exception:
-        pass
-    update_user(message.from_user.id, avatar_file_id=fid)
-    await message.answer("🖼 Аватарка обновлена! Теперь она видна в твоём профиле и в топе.")
-    await profile(message)
-
-
 GIF_AVATAR_MIN_LEVEL = 100
 
 def avatar_is_gif(uid):
     return os.path.exists(os.path.join(IMG_DIR, f"avatar_{uid}.gif"))
-
-async def avatar_gif_process(message: Message, fid: str):
-    """Общая обработка GIF-аватара: проверка 100 уровня + сохранение."""
-    user = get_user(message.from_user.id)
-    if not user:
-        await message.answer("Сначала запусти бота через /start — потом присылай GIF :)")
-        return
-    if user["level"] < GIF_AVATAR_MIN_LEVEL:
-        await message.answer(
-            f"🔒 GIF-аватар доступен только с {GIF_AVATAR_MIN_LEVEL} уровня!\n"
-            f"У тебя сейчас {user['level']} — осталось прокачать {GIF_AVATAR_MIN_LEVEL - user['level']} уровней.\n"
-            "Обычное фото можно ставить без ограничений 🖼"
-        )
-        return
-    try:
-        tgfile = await bot.get_file(fid)
-        dest = os.path.join(IMG_DIR, f"avatar_{user['user_id']}.gif")
-        await bot.download_file(tgfile.file_path, dest)
-    except Exception:
-        pass
-    update_user(message.from_user.id, avatar_file_id=fid)
-    await message.answer("🎞 GIF-аватар установлен! Теперь он живёт в твоём профиле и в топе.")
-    await profile(message)
-
-@dp.message(F.animation)
-async def avatar_gif(message: Message):
-    await avatar_gif_process(message, message.animation.file_id)
-
-@dp.message(F.document)
-async def avatar_gif_doc(message: Message):
-    doc = message.document
-    if not doc or doc.mime_type not in ("image/gif", "video/mp4"):
-        await message.answer("Не понял вложение 🙂 Пришли гифку файлом или как анимацию — либо обычное фото.")
-        return
-    await avatar_gif_process(message, doc.file_id)
-
 
 # ================= ВЕБ-ПАНЕЛЬ (AIOHTTP, встроенная — 8 вкладок, картинки) =================
 
@@ -3163,7 +2958,12 @@ async function act(ep,extra){
   if(ep==='mine')openModalMine(m);
  }else{SND.lose()}
 }
-function doSpin(){const v=document.getElementById('bet').value;if(!v){toast('Введи ставку');return}act('roulette',{bet:parseInt(v)||0})}
+function doSpin(){const v=document.getElementById('bet').value;if(!v){toast('Введи ставку');return}
+ const pre=document.getElementById('wheel');
+ const sect=['💥 Джекпот x5','🔥 Выигрыш x3','✅ Выигрыш x2','❌ Проигрыш'];
+ let i=0;
+ if(pre){const t=setInterval(()=>{i=(i+1)%sect.length;pre.textContent=sect.map((s,j)=>(j===i?'▶️ ':'▫️ ')+s).join('\n')},70)}
+ setTimeout(async()=>{clearInterval(t);await act('roulette',{bet:parseInt(v)||0})},1700)}
 function doPromo(){const v=document.getElementById('promo').value.trim();if(!v){toast('Введи промокод');return}act('promo',{code:v})}
 function doTransfer(){const i=document.getElementById('tr_id').value,a=document.getElementById('tr_amt').value;if(!i||!a){toast('Заполни оба поля');return}act('transfer',{to_id:parseInt(i)||0,amount:parseInt(a)||0})}
 function doBank(a){act('bank',{action:a})}
@@ -3190,7 +2990,7 @@ home(){
  h+='<button class="btn b" data-act="sell">💰 Продать руду ('+S.bag_value+' монет)</button>';
  h+='<button class="btn b" data-act="bonus">🎁 Бонус ('+esc(S.bonus_left)+')</button>';
  h+='<button class="btn b" data-act="case">📦 Открыть кейс</button></div>';
- h+='<div class="card"><h3>🎲 Рулетка</h3><pre>'+esc(S.roulette_info)+'</pre>';
+ h+='<div class="card"><h3>🎲 Рулетка</h3><pre id="wheel">'+esc(S.roulette_info)+'</pre>';
  if(S.roulette_open){h+='<input id="bet" type="number" placeholder="Ставка '+S.roulette_min+'–'+S.roulette_max+'"><button class="btn r" onclick="doSpin()">🎲 Крутить</button>'}else{h+='<p class="tag">🔒 Откроется с '+S.roulette_min_level+' уровня</p>'}
  h+='</div><div class="card"><h3>🎟 Промокод</h3><input id="promo" placeholder="Промокод"><button class="btn b" onclick="doPromo()">Активировать</button></div>';
  h+='<div class="card"><h3>💸 Перевод монет</h3><input id="tr_id" type="number" placeholder="ID игрока"><input id="tr_amt" type="number" placeholder="Сумма"><button class="btn b" onclick="doTransfer()">Перевести</button></div>';
@@ -3421,9 +3221,9 @@ def state_payload(user):
     conn = get_conn()
     cur = conn.cursor()
     cur.execute("SELECT user_id, username, balance FROM users ORDER BY balance DESC, level DESC LIMIT 10")
-    top_rich = [[r[1], r[2], img_url(f"avatar_{r[0]}.jpg")] for r in cur.fetchall()]
+    top_rich = [[r[1], r[2], img_url(f"avatar_{r[0]}." + ("gif" if avatar_is_gif(r[0]) else "jpg"))] for r in cur.fetchall()]
     cur.execute("SELECT user_id, username, level FROM users ORDER BY level DESC, balance DESC LIMIT 10")
-    top_level = [[r[1], r[2], img_url(f"avatar_{r[0]}.jpg")] for r in cur.fetchall()]
+    top_level = [[r[1], r[2], img_url(f"avatar_{r[0]}." + ("gif" if avatar_is_gif(r[0]) else "jpg"))] for r in cur.fetchall()]
     conn.close()
     if can_bonus(user):
         bonus_left = "доступен"
@@ -3465,17 +3265,18 @@ def state_payload(user):
         "balance": user["balance"], "xp": user["xp"],
         "xp_needed": xp_needed_for_next_level(user["level"]), "level": user["level"],
         "pickaxe": pick["name"], "pickaxe_img": img_url("pick_" + pick["key"] + ".jpg"),
-        "avatar": img_url(f"avatar_{uid}.jpg") if user.get("avatar_file_id") else None,
+        "avatar": (img_url(f"avatar_{uid}." + ("gif" if avatar_is_gif(uid) else "jpg"))
+                   if user.get("avatar_file_id") or avatar_is_gif(uid) else None),
         "auto_img": img_url("auto_mine.jpg"),
         "top_img": img_url("top.jpg"),
         "backpack": backpack, "bag_value": bag_value,
-        "mine_ready": can_mine(user), "mine_wait": seconds_until_mine(user),
+        "mine_ready": charges > 0, "mine_wait": (chg_secs if charges <= 0 else 0),
         "bonus_ready": can_bonus(user), "bonus_left": bonus_left,
         "case_ready": can_case(user), "case_hours": get_setting("case_hours", CASE_COOLDOWN_HOURS),
         "shop": shop, "top_rich": top_rich, "top_level": top_level,
         "locations": locations, "location": cur_loc["name"], "location_img": img_url(loc_key + ".jpg"),
         "auto_level": auto_lvl, "auto_mins_left": mins_left if auto_lvl > 0 else None,
-        "auto_next_price": auto_next_price(auto_lvl) if auto_lvl < HARVESTER_MAX_LEVEL else None,
+        "auto_next_price": auto_next_price(auto_lvl + 1) if auto_lvl < HARVESTER_MAX_LEVEL else None,
         "characters": characters, "char_bonus": min(100, char_bonus_percent(owned)),
         "quests": quests,
         "roulette_open": user["level"] >= ROULETTE_MIN_LEVEL,
@@ -3609,7 +3410,7 @@ async def api_roulette(request):
         return err("Ставка — число")
     sector, msg, delta = perform_spin(user["user_id"], bet)
     u = get_user(user["user_id"])
-    return aio_web.json_response({"ok": sector is not None, "message": msg, "balance": u["balance"]})
+    return aio_web.json_response({"ok": sector is not None, "message": msg, "balance": u["balance"], "sector": sector})
 
 async def api_buy(request):
     data = await request.json()
@@ -3655,7 +3456,7 @@ async def api_auto_upgrade(request):
     lvl = int(user.get("auto_level") or 0)
     if lvl >= HARVESTER_MAX_LEVEL:
         return err("Максимальный уровень автосбора")
-    price = auto_next_price(lvl)
+    price = auto_next_price(lvl + 1)
     if user["balance"] < price:
         return err(f"Не хватает монет: нужно {price}, у тебя {user['balance']}")
     kwargs = {"balance": user["balance"] - price, "auto_level": lvl + 1}
@@ -3998,6 +3799,7 @@ def run_web():
     app.router.add_post("/api/skip", api_skip)
     app.router.add_post("/api/d3", api_d3)
     app.router.add_get("/img/{name}", img_handler)
+    register_patch_routes(app)
     app.router.add_get("/{tail:.*}", landing_page)
     port = int(os.getenv("PORT", 8080))
     runner = aio_web.AppRunner(app)
@@ -4230,122 +4032,6 @@ def treasure_text_lines(treasure):
     return lines
 
 
-# --- Копка: переопределяем ядро с обвалом, сокровищницами и зельями ---
-_orig_perform_mine = perform_mine
-
-def perform_mine(user_id):
-    user = get_user(user_id)
-    if not user:
-        create_user(user_id, str(user_id))
-        user = get_user(user_id)
-    pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
-    loc = current_location(user)
-    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
-    ore_mult = potion_active(user, "ore")
-    luck_mult = potion_active(user, "luck")
-    xp_mult = potion_active(user, "xp")
-    mult = loc["mult"] * (1 + bonus_pct / 100) * ore_mult
-
-    # --- ОБВАЛ ШАХТЫ: шанс растёт в глубоких шахтах ---
-    collapse_pct = min(COLLAPSE_MAX_PCT, get_setting("collapse_percent", int(COLLAPSE_CHANCE_PCT * 10)) / 10.0 * loc["mult"])
-    if random.random() * 100 < collapse_pct:
-        lost_ores = {k: int(user.get(f"ore_{k}", 0) or 0)
-                     for k in ORE_KEYS if int(user.get(f"ore_{k}", 0) or 0) > 0}
-        lost_coins = int(user["balance"])
-        upd = {f"ore_{k}": 0 for k in lost_ores}
-        upd["balance"] = 0
-        if upd:
-            update_user(user_id, **upd)
-        text = "💥 ОБВАЛ ШАХТЫ!\n\nПотолок не выдержал — тебя завалило обломками!\n"
-        if lost_ores:
-            text += "\nПотерян весь рюкзак:\n"
-            text += "\n".join(f"{ORES[k]['name']} × {v}" for k, v in lost_ores.items()) + "\n"
-        else:
-            text += "Рюкзак был пуст — руда не пострадала.\n"
-        if lost_coins > 0:
-            text += f"\n💸 Из кармана высыпало {lost_coins} монет!"
-        dep = int(user.get("bank_deposit", 0) or 0)
-        if dep > 0:
-            text += f"\n🏦 Вклад в банке ({dep} монет) цел — банк защищает деньги!"
-        else:
-            text += "\n💡 Совет: держи часть монет в банке — «🏦 Банк». Вклад под процент и в безопасности."
-        bump_quest(user_id, "mine")
-        return text
-
-    gained = {"stone": int(round((2 + pick["power"] // 5 + user["level"] - 1) * mult))}
-    base_chances = {"iron": 0.24, "copper": 0.16, "silver": 0.10,
-                    "gold": 0.06, "ruby": 0.045, "diamond": 0.028, "mithril": 0.018}
-    luck = (pick["power"] / 100 + (user["level"] - 1) / 50) * luck_mult
-    for key, base in base_chances.items():
-        cnt = 1 if random.random() < min(0.95, base * (1 + luck)) else 0
-        if key in ("iron", "copper") and cnt:
-            cnt = random.randint(1, 2)
-        gained[key] = int(round(cnt * mult)) if cnt else 0
-
-    total_xp = int(sum(gained[k] * ORES[k]["xp"] for k in gained) * xp_mult)
-    upd = {f"ore_{k}": user.get(f"ore_{k}", 0) + v for k, v in gained.items()}
-
-    treasure = try_treasure(user, loc["mult"])
-    if treasure:
-        upd["balance"] = user["balance"] + treasure["coins"]
-        for k, v in treasure["ore"].items():
-            upd[f"ore_{k}"] = user.get(f"ore_{k}", 0) + v
-            gained[k] = gained.get(k, 0) + v
-        if treasure["gift"]:
-            grant_potion(user_id, treasure["gift"]["type"], treasure["gift"]["mult"],
-                         treasure["gift"]["minutes"])
-    update_user(user_id, **upd)
-
-    new_level, levelups = add_xp_and_level_up(user_id, user, total_xp)
-    text = f"⛏️ Локация: {loc['name']}"
-    if mult != 1.0:
-        text += f" (добыча ×{mult:g})"
-    text += "\n\nТы накопал (ушло в рюкзак):\n"
-    for k in ORE_KEYS:
-        if gained.get(k):
-            text += f"{ORES[k]['name']} × {gained[k]}\n"
-    text += f"\n📈 Получено опыта: {total_xp}"
-    if xp_mult != 1:
-        text += f" (зелье опыта ×{xp_mult})"
-    text += "\n💡 Продай руду через «💰 Продать руду»"
-    if treasure:
-        text += "\n" + "\n".join(treasure_text_lines(treasure))
-    status_line = potions_status_line(get_user(user_id))
-    if status_line:
-        text += "\n" + status_line
-    if levelups > 0:
-        text += f"\n🎉 Новый уровень: {new_level}! Теперь руды будет больше."
-    text += try_char_drop(user_id)
-    bump_quest(user_id, "mine")
-    return text
-
-
-# --- Продажа руды: учитываем зелье монет ---
-_orig_perform_sell = perform_sell
-
-def perform_sell(user_id):
-    user = get_user(user_id)
-    if not user:
-        return "Сначала запусти бота через /start"
-    prices = get_prices()
-    coin_mult = potion_active(user, "coins")
-    lines, total = [], 0
-    zero = {}
-    for key in ORE_KEYS:
-        count = int(user.get(f"ore_{key}", 0) or 0)
-        zero[f"ore_{key}"] = 0
-        if count > 0:
-            money = int(count * prices.get(key, ORES[key]["price"]) * coin_mult)
-            suffix = f" (зелье ×{coin_mult})" if coin_mult != 1 else ""
-            lines.append(f"{ORES[key]['name']} × {count} = {money} монет{suffix}")
-            total += money
-    if total == 0:
-        return "Рюкзак пуст! Сначала накопай руду через «⛏️ Накопать»."
-    zero["balance"] = user["balance"] + total
-    update_user(user_id, **zero)
-    bump_quest(user_id, "sell")
-    return "Продано:\n" + "\n".join(lines) + f"\n\n💰 Итого получено: {total} монет!"
-
 
 # --- Экспедиция: зелье монет добавляет монеты к награде ---
 _orig_expedition_finish = expedition_finish
@@ -4364,27 +4050,6 @@ def expedition_finish(user_id, full=True):
     return prog, gained, coins, total_xp
 
 
-# ================= КЛАВИАТУРЫ (переопределение: + Банк и Зелья) =================
-def main_keyboard():
-    kb = []
-    if PANEL_URL:
-        kb.append([KeyboardButton(text="📱 Открыть игру", web_app=WebAppInfo(url=PANEL_URL))])
-    kb += [
-        [KeyboardButton(text="⛏️ Накопать"), KeyboardButton(text="💰 Продать руду")],
-        [KeyboardButton(text="🎁 Бонус"), KeyboardButton(text="📦 Кейс")],
-        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎲 Рулетка")],
-        [KeyboardButton(text="🏦 Банк"), KeyboardButton(text="🧪 Зелья")],
-        [KeyboardButton(text="🗺 Шахты"), KeyboardButton(text="🧙 Персонажи")],
-        [KeyboardButton(text="🤖 Автосборщик"), KeyboardButton(text="🎯 Задания")],
-        [KeyboardButton(text="🧭 Экспедиция"), KeyboardButton(text="⏩ Скип времени")],
-        [KeyboardButton(text="🏆 Топ"), KeyboardButton(text="💼 Профиль")],
-        [KeyboardButton(text="🖼 Картинки"), KeyboardButton(text="📱 Приложение")],
-        [KeyboardButton(text="⚙️ Админ")],
-    ]
-    return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True,
-                               input_field_placeholder="Выбери действие ⬇️")
-
-
 # ================= ПРОФИЛЬ (+ Банк и Зелья) =================
 def profile_text(user_id):
     user = get_user(user_id)
@@ -4399,7 +4064,10 @@ def profile_text(user_id):
         for key in ORE_KEYS if user.get(f"ore_{key}", 0) > 0
     ) or "пусто"
     discount, base, jackpot = get_discount(user_id)
-    charge_line = "⚡ Копка: без ограничений — копай сколько хочешь!"
+    charges_now, chg_next = mine_charges_sync(user_id)
+    charge_line = (f"⚡ Заряды копки: {charges_now}/{MINE_MAX_CHARGES} — полны!"
+                   if charges_now >= MINE_MAX_CHARGES else
+                   f"⚡ Заряды копки: {charges_now}/{MINE_MAX_CHARGES} (+1 через {chg_next // 60} мин {chg_next % 60} сек)")
     h_lvl = user.get("auto_level") or 0
     harv_line = "🤖 Сборщик: " + (f"ур. {h_lvl} ({'готов' if harvester_mins_left(user) == 0 else 'на перезарядке'})" if h_lvl else "нет")
     exp_line = "🧭 Экспедиция: " + ("отряд в пути" if user.get("exp_tier") else "не начата")
@@ -4425,7 +4093,7 @@ def profile_text(user_id):
         f"{harv_line}\n"
         f"{exp_line}\n"
         f"⏩ Скипы времени: {user.get('time_skips', 0) or 0}\n\n"
-        f"🖼 Аватарка: пришли боту своё фото. 🎞 GIF-аватар — только с 100 уровня!"
+        f"🖼 Аватарка: нажми «🖼 Сменить аву» и пришли фото/GIF (GIF — с {GIF_AVATAR_MIN_LEVEL} уровня!)"
     )
     return text
 
@@ -5471,6 +5139,12 @@ def perform_mine(user_id):
     if not user:
         create_user(user_id, str(user_id))
         user = get_user(user_id)
+    # --- Гейт зарядов копки: без заряда копать нельзя ---
+    charges, chg_left = mine_charges_sync(user_id)
+    if charges <= 0:
+        return (f"😴 Заряды кончились! Следующий заряд через "
+                f"{chg_left // 60} мин {chg_left % 60} сек.")
+    update_user(user_id, mine_charges=charges - 1)
     pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
     loc = current_location(user)
     bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
@@ -5624,6 +5298,15 @@ async def api_d3(request):
 async def main():
     threading.Thread(target=run_web, daemon=True).start()
     asyncio.create_task(broadcast_worker()) # рассылка из админки
+    # Фикс автосборщика после слияния веток: чиним битые auto_last_at у всех игроков
+    try:
+        conn = get_conn(); cur = conn.cursor()
+        cur.execute("SELECT user_id FROM users")
+        for (uid_,) in cur.fetchall():
+            fix_merge_autocollector(uid_)
+        conn.close()
+    except Exception as _e:
+        print("[fix_merge_autocollector]", _e)
     try:
         me = await bot.get_me()
         if me and me.username:
@@ -5718,10 +5401,22 @@ def harvester_mins_left(user):
     return max(0, int((end - datetime.now()).total_seconds() // 60))
 
 def fix_merge_autocollector(uid):
-    conn = get_conn(); cur = conn.cursor()
-    cur.execute("UPDATE users SET auto_last_at=? WHERE user_id=?", (datetime.now().isoformat(), uid))
-    conn.commit(); conn.close()
-
+    """Битое auto_last_at после слияния = сбор готов сейчас, а не через 3 часа."""
+    user = get_user(uid)
+    if not user:
+        return
+    last = user.get("auto_last_at")
+    if last is None:
+        return
+    ok = False
+    if isinstance(last, str) and len(last) >= 10:
+        try:
+            datetime.fromisoformat(last)
+            ok = True
+        except (ValueError, TypeError):
+            ok = False
+    if not ok:
+        update_user(uid, auto_last_at=None)
 # ---------------------------------------------------------------------
 # 3. СКИПЫ ПАЧКАМИ
 # ---------------------------------------------------------------------
@@ -6551,56 +6246,70 @@ AVATAR_PENDING = {}
 def request_avatar_change(uid):
     AVATAR_PENDING[uid] = True
 
-@dp.message(F.photo | F.animation | F.video | F.document)
 async def media_avatar_guard(message: Message):
     uid = message.from_user.id
-    if not AVATAR_PENDING.pop(uid, None): return
+    if not AVATAR_PENDING.pop(uid, None):
+        return  # аватар не ждём — вложение игнорируем (фикс «любая картинка = смена авы»)
+    if message.document and not (message.document.mime_type or "").startswith("image/"):
+        await message.answer("Пришли фото или GIF-картинку 🙂")
+        return
+    is_gif = bool(message.animation) or bool(
+        message.document and message.document.mime_type == "image/gif")
     file_id = None
-    if message.photo: file_id = message.photo[-1].file_id
-    elif message.animation: file_id = message.animation.file_id
-    elif message.video: file_id = message.video.file_id
-    elif message.document: file_id = message.document.file_id
+    if message.photo:
+        file_id = message.photo[-1].file_id
+    elif message.animation:
+        file_id = message.animation.file_id
+    elif message.document:
+        file_id = message.document.file_id
+    elif message.video:
+        file_id = message.video.file_id
     if not file_id:
-        await message.answer("Не понял вложение — пришли фото или GIF."); return
+        await message.answer("Не понял вложение — пришли фото или GIF.")
+        return
     user = get_user(uid)
     if not user:
-        await message.answer("Сначала запусти бота через /start"); return
-    update_user(uid, avatar=file_id)
+        await message.answer("Сначала запусти бота через /start")
+        return
+    if is_gif and user["level"] < GIF_AVATAR_MIN_LEVEL:
+        await message.answer(
+            f"🔒 GIF-аватар доступен только с {GIF_AVATAR_MIN_LEVEL} уровня!\n"
+            f"У тебя сейчас {user['level']} — осталось прокачать "
+            f"{GIF_AVATAR_MIN_LEVEL - user['level']} уровней.\n"
+            "Обычное фото можно ставить без ограничений 🖼")
+        return
+    dest = os.path.join(IMG_DIR, f"avatar_{uid}.gif" if is_gif else f"avatar_{uid}.jpg")
+    old = os.path.join(IMG_DIR, f"avatar_{uid}.jpg" if is_gif else f"avatar_{uid}.gif")
+    if os.path.exists(old):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    try:
+        tgfile = await bot.get_file(file_id)
+        try:
+            await bot.download_file(tgfile.file_path, dest)
+        except AttributeError:
+            await bot.download(tgfile, dest)
+    except Exception:
+        pass
+    update_user(uid, avatar_file_id=file_id)  # колонки avatar в базе НЕТ — было падение SQL
     await message.answer("🖼 Ава обновлена! Рамки для неё — в 💎 Кристальном магазине.")
-
 @dp.message(F.text.in_({"🖼 Сменить аву", "Сменить аву"}))
 async def avatar_request_btn(message: Message):
     request_avatar_change(message.from_user.id)
     await message.answer("🖼 Пришли фото или GIF — поставлю на аву.")
 
-def spin_frames(reel, final_idx, steps=12):
-    n = len(reel); idxs = [0]
-    for step in range(1, steps + 1):
-        k = 1 - (1 - step / steps) ** 2
-        idxs.append(int((final_idx + n * (1 - k)) % n))
-    frames = []
-    for i in idxs:
-        lines = []
-        for j in range(n):
-            arrow = " ➜" if j == i else "   "
-            lines.append(f"{arrow} {reel[j]}")
-        frames.append("\n".join(lines))
-    return frames
+# =====================================================================
+# 11. КНОПКИ В MAIN_KEYBOARD — УЖЕ ВСТАВЛЕНЫ В РАБОЧУЮ КЛАВИАТУРУ
+# =====================================================================
+# Кнопки Достижений / Кристаллов / Скипов / Кейсов / Арены / Титулов
+# уже есть в последнем (рабочем) определении main_keyboard().
+# Вручную ничего добавлять не нужно.
 
-# =====================================================================
-# 11. ДОБАВЛЯЕМ КНОПКИ В MAIN_KEYBOARD
-# =====================================================================
-# Эту часть тебе нужно сделать вручную в функции main_keyboard() в самом верху твоего файла:
-# kb += [
-#     [KeyboardButton(text="🏆 Достижения"), KeyboardButton(text="💎 Кристаллы")],
-#     [KeyboardButton(text="⏩ Скипы"), KeyboardButton(text="🎁 Кейсы")],
-#     [KeyboardButton(text="⚔️ Арена"), KeyboardButton(text="🏅 Титулы")],
-# ]
-
-# =====================================================================
 # 12. ВЕБ-РОУТЫ ДЛЯ ПАНЕЛИ (ИСПОЛЬЗУЕМ ПЕРЕМЕННУЮ app)
 # =====================================================================
-def register_patch_routes():
+def register_patch_routes(app):
     async def _api_ach(request):
         data = await request.json()
         user, token = auth_body(request, data)
@@ -6696,13 +6405,8 @@ def register_patch_routes():
     app.router.add_post("/api/stars", _api_stars)
     app.router.add_post("/api/titles", _api_titles)
 
-# Регистрируем роуты, если веб-сервер уже создан
-try:
-    app
-    register_patch_routes()
-    print("[patch v4] веб-роуты зарегистрированы")
-except NameError:
-    print("[patch v4] переменная app не найдена — веб-роуты не зарегистрированы")
+# Роуты патча регистрируются внутри run_web() (register_patch_routes(app)),
+# потому что переменная app создаётся локально в run_web(), а не на уровне модуля.
 
 if __name__ == "__main__":
     asyncio.run(main()) 
