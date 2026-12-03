@@ -3481,7 +3481,13 @@ async def api_state(request):
     user, token = auth_body(request, data)
     if not user:
         return aio_web.json_response({"ok": False, "error": "Сессия истекла. Получи новый вход: «📱 Приложение» или /panel"}, status=403)
-    return aio_web.json_response(state_payload(user))
+    try:
+        return aio_web.json_response(state_payload(user))
+    except Exception as e:
+        import traceback, sys as _sys
+        tb = traceback.format_exc()
+        print("[PANEL][state_payload] ERROR\n" + tb, flush=True)
+        return aio_web.json_response({"ok": False, "error": f"Ошибка панели: {type(e).__name__}: {e}"}, status=500)
 
 async def api_mine(request):
     data = await request.json()
@@ -6408,7 +6414,7 @@ async def arena_stub(message: Message):
 
 BOSS_BASE_HP = 5_000_000
 BOSS_STAGE_MULT = 1.6
-BOSS_STAGES = 6
+BOSS_STAGE_COUNT = 6
 
 def boss_stage_hp(stage):
     return int(BOSS_BASE_HP * (BOSS_STAGE_MULT ** stage))
