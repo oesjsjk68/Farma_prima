@@ -87,7 +87,7 @@ from aiohttp import web as aio_web
 from aiogram import Bot, Dispatcher, F
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo, CallbackQuery, FSInputFile
 import hashlib
 import hmac
 import json
@@ -178,8 +178,8 @@ REFUND_WINDOW_MIN = 15
 CASE_COOLDOWN_HOURS = 24
 CASE_REWARDS = [
     {"name": "50 монет",    "chance": 2,   "type": "money", "value": 50},
-    {"name": "150 монет",   "chance": 19,  "type": "money", "value": 150},
-    {"name": "600 монет",   "chance": 22,  "type": "money", "value": 600},
+    {"name": "150 монет",   "chance": 16,  "type": "money", "value": 150},
+    {"name": "600 монет",   "chance": 19,  "type": "money", "value": 600},
     {"name": "1200 монет",  "chance": 17,  "type": "money", "value": 1200},
     {"name": "5000 монет",  "chance": 10,  "type": "money", "value": 5000},
     {"name": "12000 монет", "chance": 5,   "type": "money", "value": 12000},
@@ -190,6 +190,8 @@ CASE_REWARDS = [
     {"name": "🎁 Пачка редкой руды", "chance": 6.5, "type": "ore", "value": 1},
     {"name": "🌟 ПЕРСОНАЖ!",          "chance": 0.5, "type": "char", "value": 1},
     {"name": "⏩ Скип времени",        "chance": 4,   "type": "skip", "value": 1},
+    {"name": "🧱 3 обычных материала", "chance": 5,   "type": "mat_common", "value": 3},
+    {"name": "🌀 2 редких материала",  "chance": 2,   "type": "mat_rare",   "value": 2},
 ]
 JACKPOT_DISCOUNT = 50
 JACKPOT_VALID_HOURS = 24
@@ -729,6 +731,12 @@ def grant_character(user_id, char_key):
 def char_bonus_percent(char_keys):
     return sum((get_char(c) or {}).get("bonus", 0) for c in char_keys)
 
+
+def char_bonus_percent_with_stars(uid):
+    """Суммарный бонус коллекции с учётом звёзд (без капа)."""
+    return sum((get_char(c) or {}).get("bonus", 0) * char_star_mult(uid, c)
+               for c in get_user_characters(uid))
+
 def try_char_drop(user_id):
     if random.random() >= CHAR_DROP_CHANCE:
         return ""
@@ -775,7 +783,7 @@ def harvester_collect(user_id):
         return None
     pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
     loc = current_location(user)
-    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
+    bonus_pct = char_bonus_percent_with_stars(user_id)
     mult = loc["mult"] * (1 + bonus_pct / 100)
     n_mines = harvester_minutes(lvl) * 2
     gained = {}
@@ -821,7 +829,7 @@ def expedition_progress(user_id):
     if failed:
         # добыча копилась только до момента провала
         hours = min(raw_hours, 100 / tier["fatigue_per_hour"], 100 / tier["food_per_hour"])
-    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
+    bonus_pct = char_bonus_percent_with_stars(user_id)
     mult = tier["mult"] * (1 + bonus_pct / 100)
     coins = int(150 * mult * power * hours)
     base_chances = {"iron": 0.9, "copper": 0.6, "silver": 0.35,
@@ -928,6 +936,7 @@ def generate_login_code(user_id: int) -> str:
 def shop_keyboard():
     kb = [[KeyboardButton(text=f"⚒️ Купить {p['name']}")] for p in PICKAXES if p["price"] > 0]
     kb.append([KeyboardButton(text="🤖 Купить автосборщик"), KeyboardButton(text="⏩ Купить скип времени")])
+    kb.append([KeyboardButton(text="⏩ Купить скип ×10")])
     kb.append([KeyboardButton(text="📜 История покупок"), KeyboardButton(text="ℹ️ Моя скидка")])
     kb.append([KeyboardButton(text="↩️ Вернуть покупку"), KeyboardButton(text="🔙 Назад")])
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
@@ -1558,6 +1567,27 @@ async def buy_skip(message: Message):
         reply_markup=confirm_keyboard()
     )
 
+@dp.message(F.text == "⏩ Купить скип ×10")
+async def buy_skip10(message: Message):
+    user = ensure_user(message)
+    discount, base, jackpot = get_discount(user["user_id"])
+    price = TIME_SKIP_PRICE * 9  # пачка из 10 по цене 9
+    final_price = price * (100 - discount) // 100
+    if user["balance"] < final_price:
+        await message.answer(f"Недостаточно средств! У тебя {user['balance']}, а нужно {final_price} (без скидки {price}).")
+        return
+    pending_purchase[user["user_id"]] = "time_skip10"
+    await message.answer(
+        f"🧾 Заказ оформлен!\n\n"
+        f"Товар: ⏩ Скип времени ×10 (по цене 9)\n"
+        f"💰 Цена: {price} монет\n"
+        f"🏷 Скидка: {discount}%" + (f" (в т.ч. ДЖЕКПОТ +{jackpot}%)" if jackpot else "") + "\n"
+        f"💵 К оплате: {final_price} монет\n"
+        f"💼 Твой баланс: {user['balance']} монет\n\n"
+        f"Нажми «✅ Подтвердить покупку» или «❌ Отменить покупку».",
+        reply_markup=confirm_keyboard()
+    )
+
 @dp.message(F.text == "✅ Подтвердить покупку")
 async def confirm_purchase(message: Message):
     user_id = message.from_user.id
@@ -1566,7 +1596,7 @@ async def confirm_purchase(message: Message):
         await message.answer("Нет активного заказа. Загляни в «🛒 Магазин».")
         return
     # Специальные товары: сборщик и скип времени
-    if pickaxe_key in ("harvester", "time_skip"):
+    if pickaxe_key in ("harvester", "time_skip", "time_skip10"):
         user = get_user(user_id)
         discount, base, jackpot = get_discount(user_id)
         if pickaxe_key == "harvester":
@@ -1575,6 +1605,8 @@ async def confirm_purchase(message: Message):
                 await message.answer("У тебя уже максимальный уровень сборщика. Заказ отменён.", reply_markup=main_keyboard())
                 return
             price = harvester_price(lvl + 1)
+        elif pickaxe_key == "time_skip10":
+            price = TIME_SKIP_PRICE * 9
         else:
             price = TIME_SKIP_PRICE
         final_price = price * (100 - discount) // 100
@@ -1592,9 +1624,10 @@ async def confirm_purchase(message: Message):
                         f"💰 Оплачено: {final_price} монет (скидка {discount}%)\n"
                         f"📈 Новый баланс: {new_balance} монет")
         else:
-            update_user(user_id, balance=new_balance, time_skips=(user.get("time_skips", 0) or 0) + 1)
+            n = 10 if pickaxe_key == "time_skip10" else 1
+            update_user(user_id, balance=new_balance, time_skips=(user.get("time_skips", 0) or 0) + n)
             buy_text = (f"✅ Покупка завершена!\n\n"
-                        f"⏩ Скип времени куплен! Всего: {(user.get('time_skips', 0) or 0) + 1} шт.\n"
+                        f"⏩ Скипов куплено: {n}! Всего: {(user.get('time_skips', 0) or 0) + n} шт.\n"
                         f"💰 Оплачено: {final_price} монет (скидка {discount}%)\n"
                         f"📈 Новый баланс: {new_balance} монет")
         add_purchase(user_id, pickaxe_key, final_price)
@@ -1764,34 +1797,84 @@ async def mines_handler(message: Message):
 
 
 # ================= ПЕРСОНАЖИ (хендлер) =================
-@dp.message(Command("персонажи"))
-@dp.message(F.text == "🧙 Персонажи")
-async def characters_handler(message: Message):
-    user = ensure_user(message)
-    uid = user["user_id"]
+CHAR_PAGES = {}
+CHAR_PAGE_SIZE = 8
+
+def char_page_view(uid):
     owned = get_user_characters(uid)
-    if not owned:
-        await message.answer("🧙 У тебя пока нет персонажей.\nКопай руду — с шансом ~3% за копку можно встретить персонажа, он даст постоянный бонус к добыче!", reply_markup=main_keyboard())
-        return
-    lines = ["🧙 Твои персонажи:"]
-    first_img = None
+    mats = mats_get(uid)
+    entries = []
     for key in owned:
         c = get_char(key)
         if c is None:
-            lines.append("• Персонаж из старой коллекции — бонус сохранён")
+            entries.append({"key": None, "name": None, "st": 1,
+                            "line": "• Персонаж из старой коллекции — бонус сохранён"})
             continue
-        lines.append(f"• {c['name']} ({c['rar']}) — +{c['bonus']}% к добыче")
-        if first_img is None:
-            first_img = CHAR_IMG.get(key)
-    lines.append(f"\n💪 Суммарный бонус: +{min(100, char_bonus_percent(owned))}% к добыче руды")
-    if images_on(uid) and first_img:
-        ok = await try_send_img(message, first_img, "\n".join(lines))
-        if ok:
-            return
-    await message.answer("\n".join(lines), reply_markup=main_keyboard())
+        st = char_stars(uid, key)
+        entries.append({"key": key, "name": c["name"], "st": st,
+                        "line": char_list_line(c["name"], c["rar"], c["bonus"], st)})
+    entries.sort(key=lambda e: -(get_char(e["key"]).get("bonus", 0) if e.get("key") else 0))
+    pages = max(1, (len(entries) + CHAR_PAGE_SIZE - 1) // CHAR_PAGE_SIZE)
+    page = max(0, min(CHAR_PAGES.get(uid, 0), pages - 1))
+    CHAR_PAGES[uid] = page
+    chunk = entries[page * CHAR_PAGE_SIZE:(page + 1) * CHAR_PAGE_SIZE]
+    out = [f"🧙 ПЕРСОНАЖИ — стр. {page + 1}/{pages}",
+           f"🧱 Обычные: {mats.get('mat_common', 0)}   🌀 Редкие: {mats.get('mat_rare', 0)}",
+           f"💪 Суммарный бонус: +{char_bonus_percent_with_stars(uid)}% к добыче", ""]
+    out.extend(e["line"] for e in chunk)
+    if pages > 1:
+        out += ["", "Кнопка ⭐ — прокачка персонажа за материалы."]
+    rows = []
+    for e in chunk:
+        if e.get("key") and e["st"] < 5:
+            rows.append([InlineKeyboardButton(text=f"⭐ {e['name']} ({e['st']}★)",
+                                              callback_data=f"char:up:{e['key']}")])
+    if pages > 1:
+        nav = []
+        if page > 0:
+            nav.append(InlineKeyboardButton(text="◀️", callback_data=f"char:page:{page - 1}"))
+        nav.append(InlineKeyboardButton(text=f"{page + 1}/{pages}", callback_data="noop"))
+        if page < pages - 1:
+            nav.append(InlineKeyboardButton(text="▶️", callback_data=f"char:page:{page + 1}"))
+        rows.append(nav)
+    return "\n".join(out), (InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
 
-# ================= АВТОСБОРЩИК (хендлеры) =================
+@dp.message(Command("персонажи"))
+@dp.message(F.text == "🧙 Персонажи")
+async def characters_handler(message: Message):
+    uid = ensure_user(message)["user_id"]
+    if not get_user_characters(uid):
+        await message.answer("🧙 У тебя пока нет персонажей.\nКопай руду — с шансом ~3% за копку можно встретить персонажа, он даст постоянный бонус к добыче!", reply_markup=main_keyboard())
+        return
+    CHAR_PAGES[uid] = 0
+    text, kb = char_page_view(uid)
+    await message.answer(text, reply_markup=kb)
+
+
+@dp.callback_query(F.data.startswith("char:page:"))
+async def char_page_cb(cq: CallbackQuery):
+    CHAR_PAGES[cq.from_user.id] = int(cq.data.split(":")[2])
+    text, kb = char_page_view(cq.from_user.id)
+    await cq.answer()
+    await _edit(cq, text, kb)
+
+
+@dp.callback_query(F.data.startswith("char:up:"))
+async def char_up_cb(cq: CallbackQuery):
+    uid = cq.from_user.id
+    key = cq.data.split(":", 2)[2]
+    c = get_char(key)
+    if not c or key not in get_user_characters(uid):
+        await cq.answer("Персонаж не найден", show_alert=True)
+        return
+    ok, msg = char_star_upgrade(uid, key, c["bonus"])
+    await cq.answer(msg, show_alert=True)
+    text, kb = char_page_view(uid)
+    await _edit(cq, text, kb)
+
+
+# ================= АВТОСБОРЩИК (хендлеры) =================# ================= АВТОСБОРЩИК (хендлеры) =================
 def harvester_keyboard(user):
     lvl = user.get("auto_level") or 0
     rows = []
@@ -1801,6 +1884,8 @@ def harvester_keyboard(user):
         rows.append([KeyboardButton(text="⬆️ Улучшить сборщик")])
     if lvl > 0 and harvester_mins_left(user) > 0:
         rows.append([KeyboardButton(text="⏩ Скипнуть ожидание")])
+        if (user.get("time_skips", 0) or 0) >= 10:
+            rows.append([KeyboardButton(text="⏩ Скипнуть ×10")])
     rows.append([KeyboardButton(text="🔙 Назад")])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
@@ -1977,6 +2062,7 @@ async def expedition_collect(message: Message):
         if gained.get(k):
             text += f"\n   {ORES[k]['name']} × {gained[k]}"
     text += f"\n💰 Монет: +{coins}\n📈 Опыт: +{total_xp}"
+    text += _EXP_MATS_NOTE
     await message.answer(text, reply_markup=main_keyboard())
 
 @dp.message(F.text == "⏩ Скипнуть экспедицию")
@@ -2000,6 +2086,7 @@ async def expedition_skip(message: Message):
         if gained.get(k):
             text += f"\n   {ORES[k]['name']} × {gained[k]}"
     text += f"\n💰 Монет: +{coins}\n📈 Опыт: +{total_xp}"
+    text += _EXP_MATS_NOTE
     await message.answer(text, reply_markup=main_keyboard())
 
 # ================= СКИП ВРЕМЕНИ (хендлер) =================
@@ -2018,6 +2105,8 @@ async def skip_menu(message: Message):
         rows.append([KeyboardButton(text="⏩ Скипнуть экспедицию")])
     if (user.get("auto_level") or 0) > 0 and harvester_mins_left(user) > 0:
         rows.append([KeyboardButton(text="⏩ Скипнуть ожидание")])
+        if (user.get("time_skips", 0) or 0) >= 10:
+            rows.append([KeyboardButton(text="⏩ Скипнуть ×10")])
     rows.append([KeyboardButton(text="🔙 Назад")])
     await message.answer(text, reply_markup=ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True))
 
@@ -2037,6 +2126,30 @@ async def skip_wait(message: Message):
     update_user(uid, time_skips=(user.get("time_skips", 0) or 0) - 1, auto_last_at=None)
     await message.answer("⏩ Скип использован! Сборщик заряжен — жми «🤖 Собрать добычу».",
                          reply_markup=harvester_keyboard(user))
+
+@dp.message(F.text == "⏩ Скипнуть ×10")
+async def skip10_btn(message: Message):
+    user = ensure_user(message)
+    uid = user["user_id"]
+    if not (user.get("auto_level") or 0):
+        await message.answer("Сначала купи автосборщик.", reply_markup=main_keyboard())
+        return
+    skips = user.get("time_skips", 0) or 0
+    if skips < 1:
+        await message.answer("❌ Нет скипов времени! Купи в «🛒 Магазине».", reply_markup=main_keyboard())
+        return
+    n, done, last = min(10, skips), 0, None
+    for _ in range(n):
+        update_user(uid, auto_last_at=None)
+        res = harvester_collect(uid)
+        if res is None:
+            break
+        done += 1
+        last = res
+    if done:
+        update_user(uid, time_skips=skips - done)
+    await message.answer(f"⏩ Скипов потрачено: {done} — мгновенно выполнено сборов: {done}, вся добыча в рюкзаке!\n\n" + (last or ""),
+                         reply_markup=harvester_keyboard(get_user(uid)))
 
 @dp.message(F.text == "🎟 Промокод")
 async def promo_button(message: Message):
@@ -2609,6 +2722,9 @@ def perform_case(user_id):
             new_balance = user["balance"] + 2000
             update_user(user_id, balance=new_balance)
             result = f"📦 Коллекция уже полная! Вместо персонажа: +2000 монет.\n💰 Баланс: {new_balance} монет"
+    elif reward["type"] in ("mat_common", "mat_rare"):
+        mats_add(user_id, reward["type"], reward["value"])
+        result = f"📦 Из кейса выпало: {MATS_NAMES[reward['type']]} × {reward['value']}!"
     else:
         until = datetime.now() + timedelta(hours=JACKPOT_VALID_HOURS)
         update_user(user_id, jackpot_discount=JACKPOT_DISCOUNT, jackpot_until=until.isoformat())
@@ -2870,7 +2986,7 @@ nav{position:fixed;bottom:0;left:0;right:0;background:rgba(22,22,24,.82);backdro
 .avatar{width:112px;height:112px;border-radius:50%;object-fit:cover;border:3px solid #c6ff00;box-shadow:0 0 26px rgba(198,255,0,.35);margin:10px auto;display:block}
 .pickrow{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:10px}
 .pickimg{width:34px;height:34px;border-radius:8px;object-fit:cover}
-</style></head><body>
+img[src*="avatar_"]{border-radius:50%;object-fit:cover}</style></head><body>
 <div class="header"><span class="htitle">⛏️ Аниме-шахты</span><div class="chips"><span class="chip bal" id="balchip">💰 <span id="bal">0</span></span><span class="chip">🏅 <span id="lvl">1</span></span><span class="chip">⚡ <span id="chg">0/10</span></span></div></div>
 <div class="xpwrap"><div class="xpbar" id="xpbar"></div></div>
 <div id="toast"></div>
@@ -2964,6 +3080,7 @@ function doSpin(){const v=document.getElementById('bet').value;if(!v){toast('В�
  let i=0;
  if(pre){const t=setInterval(()=>{i=(i+1)%sect.length;pre.textContent=sect.map((s,j)=>(j===i?'▶️ ':'▫️ ')+s).join('\n')},70)}
  setTimeout(async()=>{clearInterval(t);await act('roulette',{bet:parseInt(v)||0})},1700)}
+function doSkipN(n){act('skip',{n:n})}
 function doPromo(){const v=document.getElementById('promo').value.trim();if(!v){toast('Введи промокод');return}act('promo',{code:v})}
 function doTransfer(){const i=document.getElementById('tr_id').value,a=document.getElementById('tr_amt').value;if(!i||!a){toast('Заполни оба поля');return}act('transfer',{to_id:parseInt(i)||0,amount:parseInt(a)||0})}
 function doBank(a){act('bank',{action:a})}
@@ -2973,6 +3090,7 @@ function doSkip(){act('skip',{})}
 function doD3(a,arg){act('d3',arg!==undefined?{action:a,idx:arg}:{action:a})}
 document.addEventListener('click',function(e){
  const t=e.target;
+ let st=t.closest('[data-star]');if(st){SND.click();act('stars',{upgrade:st.dataset.star});return}
  let c=t.closest('[data-act]');if(c){SND.click();act(c.dataset.act);return}
  let b=t.closest('[data-buy]');if(b){SND.click();act('buy',{key:b.dataset.buy});closeModal();return}
  let l=t.closest('[data-loc]');if(l){SND.click();act('location',{key:l.dataset.loc});closeModal();return}
@@ -2980,8 +3098,15 @@ document.addEventListener('click',function(e){
  if(t.closest('[data-close]')){closeModal();return}
  let tb=t.closest('[data-tab]');if(tb){cur=tb.dataset.tab;SND.click();draw();return}
 });
-const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
+const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
 const PAGES={
+chars(){
+ let h='<div class="card"><h3>🧙 Мои герои</h3><p class="tag">Суммарный бонус: <b class="ok">+'+S.char_bonus+'%</b> к добыче</p><p class="tag">🧱 Обычные: '+((S.mats&&S.mats.mat_common)||0)+' • 🌀 Редкие: '+((S.mats&&S.mats.mat_rare)||0)+'</p></div>';
+ if(!S.owned_chars||!S.owned_chars.length){h+='<div class="card"><p class="tag">Пока никого — копай руду!</p></div>';return h}
+ const RC={'обычный':'#9aa3ad','редкий':'#4aa3ff','эпический':'#b46bff','легендарный':'#ffc400','мифический':'#ff5c5c','уникальный':'#00e5c0'};
+ S.owned_chars.forEach(c=>{h+='<div class="item">'+(c.img?'<img src="'+c.img+'" onerror="this.remove()">':'<div class="ph">🧙</div>')+'<div class="nm"><b>'+esc(c.name)+'</b><small style="color:'+(RC[c.rar]||'#9aa3ad')+'">'+esc(c.rar)+' • +'+c.eff+'% • '+'⭐'.repeat(c.stars)+'</small></div>'+(c.stars<5?'<button class="btn g" data-star="'+c.key+'">⭐ Прокачать</button>':'<span class="ok">MAX ★★★★★</span>')+'</div>'});
+ return h
+},
 home(){
  let h='';
  if(S.location_img)h+='<img class="mine-img" src="'+S.location_img+'" onerror="this.remove()">';
@@ -3104,7 +3229,7 @@ exp(){
   h+='<p class="tag">⚔️ Сила отряда: '+e.power+' ('+e.team+' пер.) • 💰 накоплено: '+e.coins+'</p>';
   h+='<p class="tag">🥵 Усталость: '+e.fatigue+'% • 🍲 Еда: '+e.food+'%'+(e.failed?' • <span class="no">ПРОВАЛ — вернётся 25%</span>':'')+'</p>';
   h+='<button class="btn g" onclick="doExp(\'collect\')">📦 Забрать добычу</button>';
-  h+='<button class="btn b" style="margin-top:8px" onclick="doSkip()">⏩ Скип времени</button>';
+  h+='<button class="btn b" style="margin-top:8px" onclick="doSkip()">⏩ Скип времени</button>';h+='<button class="btn g" style="margin-top:8px" onclick="doSkipN(10)">⏩ Скипнуть ×10</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:1})">🛒 Купить скип ×1</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:10})">🛒 Купить скип ×10</button>';
  }else{
   h+='<p class="tag">Отправь отряд (нужно 2+ персонажа) — добыча копится даже офлайн. Провал = только 25% добычи!</p>';
   [['easy','🌿 Лёгкая'],['medium','⚔️ Средняя'],['hard','🌋 Сложная']].forEach(t=>{
@@ -3277,7 +3402,14 @@ def state_payload(user):
         "locations": locations, "location": cur_loc["name"], "location_img": img_url(loc_key + ".jpg"),
         "auto_level": auto_lvl, "auto_mins_left": mins_left if auto_lvl > 0 else None,
         "auto_next_price": auto_next_price(auto_lvl + 1) if auto_lvl < HARVESTER_MAX_LEVEL else None,
-        "characters": characters, "char_bonus": min(100, char_bonus_percent(owned)),
+        "characters": characters, "char_bonus": char_bonus_percent_with_stars(uid),
+        "mats": mats_get(uid),
+        "owned_chars": [{"key": k, "name": (get_char(k) or {}).get("name", k),
+                         "rar": (get_char(k) or {}).get("rar", "обычный"),
+                         "eff": round((get_char(k) or {}).get("bonus", 0) * char_star_mult(uid, k), 1),
+                         "stars": char_stars(uid, k),
+                         "img": img_url(CHAR_IMG.get(k, ""))} for k in owned],
+        "skips": user.get("time_skips", 0) or 0,
         "quests": quests,
         "roulette_open": user["level"] >= ROULETTE_MIN_LEVEL,
         "roulette_min_level": ROULETTE_MIN_LEVEL,
@@ -3797,6 +3929,7 @@ def run_web():
     app.router.add_post("/api/potion", api_potion)
     app.router.add_post("/api/expedition", api_expedition)
     app.router.add_post("/api/skip", api_skip)
+    app.router.add_post("/api/skipbuy", api_skipbuy)
     app.router.add_post("/api/d3", api_d3)
     app.router.add_get("/img/{name}", img_handler)
     register_patch_routes(app)
@@ -3806,6 +3939,7 @@ def run_web():
     loop.run_until_complete(runner.setup())
     site = aio_web.TCPSite(runner, "0.0.0.0", port)
     loop.run_until_complete(site.start())
+    print("[WEB] панель запущена на порту", port, flush=True)
     loop.run_forever()
 
 
@@ -4036,7 +4170,12 @@ def treasure_text_lines(treasure):
 # --- Экспедиция: зелье монет добавляет монеты к награде ---
 _orig_expedition_finish = expedition_finish
 
+_EXP_MATS_NOTE = ""
+
+
 def expedition_finish(user_id, full=True):
+    global _EXP_MATS_NOTE
+    _EXP_MATS_NOTE = ""
     res = _orig_expedition_finish(user_id, full)
     if res is None:
         return res
@@ -4047,7 +4186,27 @@ def expedition_finish(user_id, full=True):
         extra = int(coins * (coin_mult - 1))
         update_user(user_id, balance=user["balance"] + extra)
         coins += extra
+    if full:
+        rar = int((prog.get("tier") or {}).get("rar", 0))
+        common = (1, 2, 3)[min(rar, 2)]
+        rare = 1 if (rar >= 2 and random.random() < 0.5) else 0
+        if common: mats_add(user_id, "mat_common", common)
+        if rare: mats_add(user_id, "mat_rare", rare)
+        if common or rare:
+            note = f"🧱 {MATS_NAMES['mat_common']} +{common}"
+            if rare: note += f", 🌀 {MATS_NAMES['mat_rare']} +{rare}"
+            _EXP_MATS_NOTE = f"\n⛏ Материалы для звёзд: {note}"
     return prog, gained, coins, total_xp
+
+
+def _title_line(user_id):
+    try:
+        owned, active = _titles_row(user_id)
+        if active in owned:
+            return f"🏅 Титул: {TITLES[active][0]}"
+    except Exception:
+        pass
+    return "🏅 Титул: —"
 
 
 # ================= ПРОФИЛЬ (+ Банк и Зелья) =================
@@ -4076,6 +4235,7 @@ def profile_text(user_id):
     text = (
         f"👤 П Р О Ф И Л Ь\n\n"
         f"🧑 Игрок: {user['username']}\n"
+        f"{_title_line(user_id)}\n"
         f"🏅 Уровень: {user['level']}   📊 Опыт: {user['xp']} / {needed}\n"
         f"{bar}\n\n"
         f"💰 Баланс: {user['balance']} монет\n"
@@ -4084,7 +4244,7 @@ def profile_text(user_id):
         f"🗺 Локация: {current_location(user)['name']}\n"
         f"{charge_line}\n\n"
         f"🎒 Рюкзак: {backpack}\n"
-        f"🎭 Коллекция: {len(chars)} персонажей (+{min(100, char_bonus_percent(chars))}% к добыче)\n\n"
+        f"🎭 Коллекция: {len(chars)} персонажей (+{char_bonus_percent_with_stars(user_id)}% к добыче)\n\n"
         f"{pot_line}\n"
         f"🏷 Скидка: {discount}%" + (f" (базовая {base}% + джекпот {jackpot}%)" if jackpot else "") + "\n"
         f"⏰ Бонус: {'доступен' if can_bonus(user) else 'ещё не скоро'}\n"
@@ -4321,6 +4481,7 @@ async def api_expedition(request):
         _p, gained, coins, total_xp = res
         msg = "❌ Отряд на пределе — привёз только 25% добычи" if prog["failed"] else "✅ Поход завершён!"
         msg += f"\n💰 Монет: +{coins}\n📦 Руды: {sum(gained.values())} шт.\n📈 Опыт: +{total_xp}"
+        msg += _EXP_MATS_NOTE
         return aio_web.json_response({"ok": True, "message": msg})
     return err("Не понял действие")
 
@@ -4342,14 +4503,42 @@ async def api_skip(request):
         _p, gained, coins, total_xp = res
         ore_sum = sum(gained.values())
         return aio_web.json_response({"ok": True,
-                                      "message": f"⏩ Скип: часы промотаны — отряд вернулся с полной добычей!\n📦 Руды: {ore_sum} шт.\n💰 Монет: +{coins}\n📈 Опыт: +{total_xp}"})
+                                      "message": f"⏩ Скип: часы промотаны — отряд вернулся с полной добычей!\n📦 Руды: {ore_sum} шт.\n💰 Монет: +{coins}\n📈 Опыт: +{total_xp}" + _EXP_MATS_NOTE})
     if int(user.get("auto_level") or 0) > 0 and user.get("auto_last_at"):
         if harvester_mins_left(user) == 0:
             return err("Сборщик и так готов!")
-        if (user.get("time_skips", 0) or 0) <= 0:
+        skips = user.get("time_skips", 0) or 0
+        if skips <= 0:
             return err(f"Нет скипов времени! Купи в «🛒 Магазине» за {TIME_SKIP_PRICE} монет.")
-        update_user(uid, time_skips=(user.get("time_skips", 0) or 0) - 1, auto_last_at=None)
-        return aio_web.json_response({"ok": True, "message": "⏩ Скип: автосборщик заряжен!"})
+        n = min((10 if str(data.get("n")) == "10" else 1), skips)
+        done = 0
+        for _ in range(n):
+            update_user(uid, auto_last_at=None)
+            if harvester_collect(uid) is None:
+                break
+            done += 1
+        update_user(uid, time_skips=skips - done)
+        msg = "⏩ Скип: автосборщик заряжен!" if done == 1 else f"⏩ Скипов потрачено: {done} — сборов: {done}. Добыча в рюкзаке!"
+        return aio_web.json_response({"ok": True, "message": msg})
+
+
+async def api_skipbuy(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    n = 10 if str(data.get("n")) == "10" else 1
+    price = TIME_SKIP_PRICE * (1 if n == 1 else 9)
+    discount, base, jackpot = get_discount(uid)
+    final_price = price * (100 - discount) // 100
+    if user["balance"] < final_price:
+        return err(f"Нужно {final_price} монет (скидка {discount}%), у тебя {user['balance']}")
+    update_user(uid, balance=user["balance"] - final_price, time_skips=(user.get("time_skips", 0) or 0) + n)
+    if jackpot:
+        consume_jackpot(uid)
+    add_purchase(uid, "time_skip", final_price)
+    return aio_web.json_response({"ok": True, "message": f"⏩ Куплено скипов: {n} за {final_price} монет!"})
     return err("Нечего ускорять")
 
 
@@ -5147,7 +5336,7 @@ def perform_mine(user_id):
     update_user(user_id, mine_charges=charges - 1)
     pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
     loc = current_location(user)
-    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
+    bonus_pct = char_bonus_percent_with_stars(user_id)
     pv = eg_passives(user)
     ore_mult = potion_active(user, "ore")
     luck_mult = potion_active(user, "luck")
@@ -5313,6 +5502,7 @@ async def main():
             os.environ["BOT_USERNAME"] = me.username
     except Exception:
         pass
+    print("[BOT] бот запущен, опрос активен", flush=True)
     await dp.start_polling(bot)
 
 
@@ -6246,6 +6436,7 @@ AVATAR_PENDING = {}
 def request_avatar_change(uid):
     AVATAR_PENDING[uid] = True
 
+@dp.message(F.photo | F.animation | F.video | F.document)
 async def media_avatar_guard(message: Message):
     uid = message.from_user.id
     if not AVATAR_PENDING.pop(uid, None):
@@ -6293,6 +6484,35 @@ async def media_avatar_guard(message: Message):
             await bot.download(tgfile, dest)
     except Exception:
         pass
+    try:
+        from PIL import Image, ImageDraw, ImageOps
+        if is_gif:
+            im = Image.open(dest)
+            try:
+                n_frames = min(im.n_frames, 40)
+            except Exception:
+                n_frames = 1
+            size = min(im.size)
+            frames = []
+            for i in range(n_frames):
+                im.seek(i)
+                fr = ImageOps.fit(im.convert("RGBA"), (size, size))
+                mask = Image.new("L", (size, size), 0)
+                ImageDraw.Draw(mask).ellipse((0, 0, size, size), fill=255)
+                fr.putalpha(mask)
+                frames.append(fr)
+            frames[0].save(dest, save_all=True, append_images=frames[1:], loop=0, disposal=2)
+            frames[0].convert("RGB").save(os.path.join(IMG_DIR, f"avatar_{uid}.jpg"))  # jpg-копия для веба
+        else:
+            img = Image.open(dest).convert("RGBA")
+            size = min(img.size)
+            img = ImageOps.fit(img, (size, size))
+            mask = Image.new("L", (size, size), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, size, size), fill=255)
+            img.putalpha(mask)
+            img.save(dest, "PNG")
+    except Exception:
+        pass  # нет Pillow — остаётся квадрат, всё работает
     update_user(uid, avatar_file_id=file_id)  # колонки avatar в базе НЕТ — было падение SQL
     await message.answer("🖼 Ава обновлена! Рамки для неё — в 💎 Кристальном магазине.")
 @dp.message(F.text.in_({"🖼 Сменить аву", "Сменить аву"}))
@@ -6375,8 +6595,8 @@ def register_patch_routes(app):
         uid = user["user_id"]
         if data.get("upgrade"):
             key = data["upgrade"]
-            ch = CHARACTERS.get(key) if hasattr(CHARACTERS, "get") else None
-            base = ch["bonus"] if ch else data.get("base", 0)
+            ch = get_char(key)
+            base = ch["bonus"] if ch else 0
             ok, msg = char_star_upgrade(uid, key, base)
             return aio_web.json_response({"ok": ok, "message": msg, "stars": char_stars(uid, key)})
         return aio_web.json_response({"ok": True, "mats": mats_get(uid)})
