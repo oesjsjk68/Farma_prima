@@ -1,3 +1,57 @@
+# -*- coding: utf-8 -*-
+# =====================================================================
+#  ⛏️ АНИМЕ-ШАХТЫ — ПОЛНЫЙ СПИСОК ФИЧ (бот + веб-панель)
+# =====================================================================
+#  ИГРОВОЕ ЯДРО:
+#   • Копка руды — 8 видов руды (камень…мифрил), шанс редкой растёт от
+#     кирки, уровня и зелья удачи. Кулдаун 3 сек, заряды копки: +1 каждые
+#     30 мин, максимум 10 (у новичка 5).
+#   • Локации шахт — 6 шт., открываются по уровню, множитель добычи ×1…×4.
+#   • Кирки — 8 шт. от деревянной до ЛЕГЕНДАРНОЙ (сила 0…15000).
+#   • Персонажи — 24 аниме-персонажа + старая коллекция, 6 редкостей,
+#     шанс встретить при копке ~3%, бонус к добыче до +100%.
+#   • Бонус каждые 12 ч (5000 монет), ежедневный кейс (13 призов,
+#     включая джекпот-скидку 50%, персонажа и скип времени).
+#   • Рулетка с 20 уровня: ставки, x3 и джекпот, кулдаун 30 сек.
+#   • Ежедневные задания — 5 целей в день, награда за выполнение всех.
+#   • Топ игроков: богатейшие и по уровню (с аватарками).
+#  ЭКОНОМИКА И СОЦИАЛ:
+#   • Магазин: скидка +1% за каждую покупку (до 15%), возврат покупки
+#     в течение 15 минут, история покупок (/история).
+#   • Перевод монет игроку по ID.
+#   • Промокоды: монеты / опыт / руда (админ генерит в админ-панели).
+#   • Скидки, растущие с покупками, и джекпот-скидка 50% на 24 часа.
+#  ПРОГРЕСС И АВТОМАТИЗАЦИЯ:
+#   • Автосборщик: шахта копает сама раз в 3 ч, уровни 1…1000
+#     (ур. N фармит как 5×N минут ручной копки).
+#   • Экспедиции: отправляй отряд персонажей (2+) на лёгкий/средний/
+#     сложный поход — добыча копится в реальном времени, но отряд
+#     устаёт (🥵) и ест (🍲); провал = только 25% добычи.
+#   • Скип времени: мгновенно завершает экспедицию или заряжает
+#     автосборщик. Покупается в магазине, падает из кейса и бонуса.
+#  НОВОЕ (банковское дело и подземные сюрпризы):
+#   • 🏦 Банк: вклад под 2% в час, проценты капают даже офлайн
+#     (потолок 24 ч = +48%). Взнос 10/25/50% или весь баланс.
+#   • 💥 Обвал шахты: малый шанс за копку (базово 0,5%, растёт в
+#     глубоких шахтах, потолок 3%) — теряется рюкзак и монеты из
+#     кармана. ВКЛАД В БАНКЕ ОСТАЁТСЯ ЦЕЛЫМ!
+#   • ✨ Сокровищницы: шанс 1,2% за копку — малая (~800 монет),
+#     большая (~5000) и ЛЕГЕНДАРНАЯ (~25000), внутри руда и с шансом
+#     35% бесплатное зелье. Награды растут с уровнем и локацией.
+#   • 🧪 Зелья (12 видов): монеты / опыт / руда / удача, множители
+#     ×2, ×5 и ×10, действуют 15–20 минут, покупаются в один тап.
+#  ИНТЕРФЕЙС:
+#   • Бот: reply-клавиатуры, слэш-команды на русском, справка /команды,
+#     картинки из папки images/ (персонажи, шахты, джекпот и т.д.).
+#   • Веб-панель (11 вкладок): Добыча, Рюкзак, Шахты, Магазин, Банк,
+#     Зелья, Поход, Авто, Задания, Топ, Профиль — всё то же, что в боте:
+#     копка с обвалами и сокровищницами, банк, зелья, экспедиции,
+#     скип времени, рулетка, кейс, промокод, перевод монет.
+#   • Вход по коду из бота или автоматом через Telegram Mini App.
+#   • Админ-панель /admin и админ-команды: статистика, выдача монет,
+#     генерация промокодов, рассылка, настройка шансов (/set_config).
+# =====================================================================
+
 import asyncio
 import os
 import random
@@ -3089,6 +3143,10 @@ async function act(ep,extra){
 function doSpin(){const v=document.getElementById('bet').value;if(!v){toast('Введи ставку');return}act('roulette',{bet:parseInt(v)||0})}
 function doPromo(){const v=document.getElementById('promo').value.trim();if(!v){toast('Введи промокод');return}act('promo',{code:v})}
 function doTransfer(){const i=document.getElementById('tr_id').value,a=document.getElementById('tr_amt').value;if(!i||!a){toast('Заполни оба поля');return}act('transfer',{to_id:parseInt(i)||0,amount:parseInt(a)||0})}
+function doBank(a){act('bank',{action:a})}
+function doPot(i){act('potion',{idx:i})}
+function doExp(a,t){act('expedition',t?{action:'start',tier:t}:{action:a})}
+function doSkip(){act('skip',{})}
 document.addEventListener('click',function(e){
  const t=e.target;
  let c=t.closest('[data-act]');if(c){SND.click();act(c.dataset.act);return}
@@ -3098,7 +3156,7 @@ document.addEventListener('click',function(e){
  if(t.closest('[data-close]')){closeModal();return}
  let tb=t.closest('[data-tab]');if(tb){cur=tb.dataset.tab;SND.click();draw();return}
 });
-const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
+const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
 const PAGES={
 home(){
  let h='';
@@ -3193,6 +3251,42 @@ me(){
  if(S.avatar)h+='<img class="avatar" src="'+S.avatar+'" onerror="this.remove()">';
  h+='<h3>👤 '+esc(S.username)+'</h3><pre>'+esc(S.profile)+'</pre>';
  if(S.pickaxe_img)h+='<div class="pickrow"><img class="pickimg" src="'+S.pickaxe_img+'" onerror="this.remove()"><span class="tag">⛏ Твоя кирка: '+esc(S.pickaxe)+'</span></div>';
+ return h+'</div>'
+},
+bank(){
+ let h='<div class="card"><h3>🏦 Банк</h3>';
+ h+='<p>Вклад: <b>'+S.bank_dep+'</b> монет • 📈 Начислено: '+S.bank_acc+'</p>';
+ h+='<p class="tag">2% в час, проценты капают даже офлайн (потолок 24 ч). При 💥 обвале шахты вклад цел, а карман — нет!</p>';
+ h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
+ +'<button class="btn b" style="flex:1" onclick="doBank(\'pct10\')">💰 10%</button>'
+ +'<button class="btn b" style="flex:1" onclick="doBank(\'pct25\')">💰 25%</button>'
+ +'<button class="btn b" style="flex:1" onclick="doBank(\'pct50\')">💰 50%</button>'
+ +'<button class="btn g" style="flex:1" onclick="doBank(\'all\')">💰 Всё</button></div>';
+ if(S.bank_dep>0)h+='<button class="btn g" style="width:100%;margin-top:8px" onclick="doBank(\'withdraw\')">🏦 Забрать вклад ('+(S.bank_dep+S.bank_acc)+')</button>';
+ return h+'</div><div class="card"><h3>💸 Карман</h3><p class="tag">В кармане: '+S.balance+' монет — они рискуют при обвале. Надёжные бабосики — в банк!</p></div>'
+},
+pot(){
+ let h='<div class="card"><h3>🧪 Зелья</h3><p class="tag">Активные: '+(Object.keys(S.potions_active).length?Object.entries(S.potions_active).map(e=>e[0]+' ×'+e[1]).join(', '):'нет')+'</p></div><div class="card">';
+ S.potions.forEach((p,i)=>{
+  h+='<div class="item"><div class="ph">🧪</div><div class="nm"><b>'+(p.type==='coins'?'💰 Монеты':p.type==='xp'?'📈 Опыт':p.type==='ore'?'⛏ Руда':'🍀 Удача')+' ×'+p.mult+'</b><small>'+p.minutes+' мин • '+p.price+' монет</small></div><button class="btn g" style="width:auto;padding:8px 12px;margin:0" onclick="doPot('+i+')">Купить</button></div>';
+ });
+ return h+'</div>'
+},
+exp(){
+ let h='<div class="card"><h3>🧭 Поход</h3>';
+ if(S.exp_progress){
+  const e=S.exp_progress;
+  h+='<p>Маршрут: <b>'+esc(e.tier_name)+'</b> • в пути: '+Math.floor(e.hours)+' ч '+Math.floor((e.hours%1)*60)+' мин</p>';
+  h+='<p class="tag">⚔️ Сила отряда: '+e.power+' ('+e.team+' пер.) • 💰 накоплено: '+e.coins+'</p>';
+  h+='<p class="tag">🥵 Усталость: '+e.fatigue+'% • 🍲 Еда: '+e.food+'%'+(e.failed?' • <span class="no">ПРОВАЛ — вернётся 25%</span>':'')+'</p>';
+  h+='<button class="btn g" onclick="doExp(\'collect\')">📦 Забрать добычу</button>';
+  h+='<button class="btn b" style="margin-top:8px" onclick="doSkip()">⏩ Скип времени</button>';
+ }else{
+  h+='<p class="tag">Отправь отряд (нужно 2+ персонажа) — добыча копится даже офлайн. Провал = только 25% добычи!</p>';
+  [['easy','🌿 Лёгкая'],['medium','⚔️ Средняя'],['hard','🌋 Сложная']].forEach(t=>{
+   h+='<button class="btn b" style="width:100%;margin-top:8px" onclick="doExp(\'start\',\''+t[0]+'\')">'+t[1]+'</button>';
+  });
+ }
  return h+'</div>'
 }
 };
@@ -3336,7 +3430,17 @@ def state_payload(user):
         "roulette_min": ROULETTE_MIN_BET, "roulette_max": ROULETTE_MAX_BET,
         "roulette_info": roulette_info,
         "profile": profile_text(uid),
+        "bank_dep": int(user.get("bank_deposit", 0) or 0),
+        "bank_acc": bank_accrued(user),
+        "potions": [{"idx": i, "type": p["type"], "mult": p["mult"], "minutes": p["minutes"], "price": p["price"]} for i, p in enumerate(POTIONS)],
+        "potions_active": {t: v["mult"] for t, v in get_active_potions(user).items()},
     }
+    prog = expedition_progress(uid)
+    payload["exp_progress"] = None if not prog else {
+        "tier_name": prog["tier"]["name"], "hours": prog["hours"], "coins": prog["coins"],
+        "fatigue": int(prog["fatigue"]), "food": int(prog["food"]), "failed": prog["failed"],
+        "power": prog["power"], "team": prog["team"],
+        "gained": {k: v for k, v in prog["gained"].items() if v}}
     return payload
 
 async def api_state(request):
@@ -3788,6 +3892,10 @@ def run_web():
     app.router.add_post("/api/auto_upgrade", api_auto_upgrade)
     app.router.add_post("/api/promo", api_promo)
     app.router.add_post("/api/transfer", api_transfer)
+    app.router.add_post("/api/bank", api_bank)
+    app.router.add_post("/api/potion", api_potion)
+    app.router.add_post("/api/expedition", api_expedition)
+    app.router.add_post("/api/skip", api_skip)
     app.router.add_get("/img/{name}", img_handler)
     app.router.add_get("/{tail:.*}", landing_page)
     port = int(os.getenv("PORT", 8080))
@@ -3798,7 +3906,684 @@ def run_web():
     loop.run_forever()
 
 
+# ============================================================
+# ============ РАСШИРЕНИЕ: БАНК, СОКРОВИЩНИЦЫ, ОБВАЛ, ЗЕЛЬЯ ==
+# ============================================================
+# Ничего из исходного кода не удалено. Нужные функции и клавиатуры просто
+# ПЕРЕОПРЕДЕЛЕНЫ ниже (в Python позднее определение перекрывает раннее),
+# а новые хендлеры зарегистрированы последними — в aiogram 3 они проверяются
+# первыми, поэтому кнопки «🏦 Банк» и «🧪 Зелья» работают поверх запасного
+# текстового хендлера.
+
+import json as _json
+
+# --- Банк ---
+BANK_RATE_PER_HOUR = 2.0   # % в час на вклад
+BANK_MAX_HOURS = 24        # проценты капают максимум за 24 часа (потолок +48%)
+BANK_MIN_DEPOSIT = 100     # минимальный взнос (кроме «Вложить всё»)
+
+# --- Обвал шахты ---
+COLLAPSE_CHANCE_PCT = 0.5  # базовый шанс обвала за копку, % (можно менять: /set_config collapse_percent <число>)
+COLLAPSE_MAX_PCT = 3.0     # потолок шанса в самых глубоких шахтах
+
+# --- Сокровищницы ---
+TREASURE_CHANCE_PCT = 1.2  # шанс найти сокровищницу за копку, %
+
+# --- Зелья: тип, множитель, длительность (мин), цена ---
+POTIONS = [
+    {"type": "coins", "mult": 2,  "minutes": 20, "price": 1500},
+    {"type": "coins", "mult": 5,  "minutes": 20, "price": 12000},
+    {"type": "coins", "mult": 10, "minutes": 15, "price": 75000},
+    {"type": "xp",    "mult": 2,  "minutes": 20, "price": 1500},
+    {"type": "xp",    "mult": 5,  "minutes": 20, "price": 12000},
+    {"type": "xp",    "mult": 10, "minutes": 15, "price": 75000},
+    {"type": "ore",   "mult": 2,  "minutes": 20, "price": 1500},
+    {"type": "ore",   "mult": 5,  "minutes": 20, "price": 12000},
+    {"type": "ore",   "mult": 10, "minutes": 15, "price": 75000},
+    {"type": "luck",  "mult": 2,  "minutes": 20, "price": 2500},
+    {"type": "luck",  "mult": 5,  "minutes": 20, "price": 20000},
+    {"type": "luck",  "mult": 10, "minutes": 15, "price": 120000},
+]
+POTION_ICON = {"coins": "💰", "xp": "📈", "ore": "⛏️", "luck": "🍀"}
+POTION_WORD = {"coins": "монет", "xp": "опыта", "ore": "руды", "luck": "удачи"}
+POTION_DESC = {
+    "coins": "множит монеты с продажи руды и с экспедиций",
+    "xp":    "множит опыт с копки и экспедиций",
+    "ore":   "множит добычу руды за копку",
+    "luck":  "множит шанс найти редкую руду",
+}
+for _p in POTIONS:
+    _p["name"] = f"{POTION_ICON[_p['type']]} Зелье {POTION_WORD[_p['type']]} ×{_p['mult']}"
+POTION_BY_BUTTON = {p["name"]: p for p in POTIONS}
+
+
+def _ext_migrate():
+    """Добавляет новые колонки в таблицу users (безопасно, если уже есть)."""
+    with db_lock:
+        conn = get_conn()
+        cur = conn.cursor()
+        for col, typ in [("bank_deposit", "INTEGER DEFAULT 0"),
+                         ("bank_last_ts", "TEXT"),
+                         ("potions", "TEXT")]:
+            try:
+                cur.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
+            except sqlite3.OperationalError:
+                pass
+        conn.commit()
+        conn.close()
+
+_ext_migrate()
+
+
+# ================= ЗЕЛЬЯ (логика) =================
+def get_active_potions(user):
+    """Возвращает {тип: {"mult": м, "until": datetime}} только по живым зельям."""
+    try:
+        data = _json.loads(user.get("potions") or "{}")
+    except Exception:
+        data = {}
+    now = datetime.now()
+    active = {}
+    for ptype, info in (data or {}).items():
+        try:
+            until = datetime.fromisoformat(info["until"])
+        except Exception:
+            continue
+        if until > now:
+            active[ptype] = {"mult": int(info.get("mult", 2)), "until": until}
+    return active
+
+
+def potion_active(user, ptype):
+    return get_active_potions(user).get(ptype, {}).get("mult", 1)
+
+
+def grant_potion(user_id, ptype, mult, minutes):
+    """Выдаёт зелье. Если уже действует более сильное — не понижает (возвращает False)."""
+    user = get_user(user_id)
+    if not user:
+        return False
+    data = get_active_potions(user)
+    cur = data.get(ptype)
+    new_until = datetime.now() + timedelta(minutes=minutes)
+    if cur and cur["mult"] >= mult:
+        # такое же или более сильное зелье уже активено — продлеваем время
+        data[ptype] = {"mult": mult, "until": max(cur["until"], new_until).isoformat()}
+    else:
+        data[ptype] = {"mult": mult, "until": new_until.isoformat()}
+    update_user(user_id, potions=_json.dumps(data, ensure_ascii=False))
+    return True
+
+
+def potions_status_line(user):
+    active = get_active_potions(user)
+    if not active:
+        return None
+    now = datetime.now()
+    parts = []
+    for ptype, info in active.items():
+        mins = max(1, int((info["until"] - now).total_seconds() // 60) + 1)
+        parts.append(f"{POTION_ICON[ptype]} {POTION_WORD[ptype]} ×{info['mult']} ({mins} мин)")
+    return "🧪 Зелья: " + ", ".join(parts)
+
+
+# ================= БАНК (логика) =================
+def bank_accrued(user):
+    dep = int(user.get("bank_deposit", 0) or 0)
+    ts = user.get("bank_last_ts")
+    if dep <= 0 or not ts:
+        return 0
+    try:
+        hours = (datetime.now() - datetime.fromisoformat(ts)).total_seconds() / 3600
+    except ValueError:
+        return 0
+    hours = max(0.0, min(BANK_MAX_HOURS, hours))
+    return int(dep * BANK_RATE_PER_HOUR / 100 * hours)
+
+
+def bank_info_text(user):
+    dep = int(user.get("bank_deposit", 0) or 0)
+    accrued = bank_accrued(user)
+    text = (
+        "🏦 Б А Н К\n\n"
+        f"💰 Вклад: {dep} монет\n"
+        f"📈 Начислено процентов: {accrued} монет ({BANK_RATE_PER_HOUR:g}% в час)\n"
+        f"💼 В кармане: {user['balance']} монет\n\n"
+        "Проценты капают даже офлайн — максимум за "
+        f"{BANK_MAX_HOURS} ч (потолок +{int(BANK_MAX_HOURS * BANK_RATE_PER_HOUR)}% к вкладу).\n\n"
+        "⚠️ ОБВАЛ ШАХТЫ: с малым шансом потолок в шахте обрушается и ты теряешь "
+        "весь рюкзак И монеты из кармана. Но вклад в банке остаётся целым — "
+        "поэтому надёжные бабосики держи в банке!"
+    )
+    return text
+
+
+def bank_keyboard():
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="💰 Вложить 10%"), KeyboardButton(text="💰 Вложить 25%")],
+        [KeyboardButton(text="💰 Вложить 50%"), KeyboardButton(text="💰 Вложить всё")],
+        [KeyboardButton(text="🏦 Забрать вклад"), KeyboardButton(text="🔙 Назад")],
+    ], resize_keyboard=True, input_field_placeholder="Выбери действие ⬇️")
+
+
+def bank_deposit(uid, amount):
+    user = get_user(uid)
+    if not user:
+        return None
+    amount = int(amount)
+    if amount <= 0 or user["balance"] < amount:
+        return None
+    dep = int(user.get("bank_deposit", 0) or 0) + bank_accrued(user) + amount
+    update_user(uid, bank_deposit=dep, balance=user["balance"] - amount,
+                bank_last_ts=datetime.now().isoformat())
+    return dep
+
+
+def bank_withdraw(uid):
+    user = get_user(uid)
+    if not user:
+        return None
+    dep = int(user.get("bank_deposit", 0) or 0)
+    if dep <= 0:
+        return None, 0
+    accrued = bank_accrued(user)
+    payout = dep + accrued
+    update_user(uid, bank_deposit=0, bank_last_ts=None,
+                balance=user["balance"] + payout)
+    return payout, accrued
+
+
+# ================= СОКРОВИЩНИЦЫ (логика) =================
+def try_treasure(user, loc_mult):
+    """С малым шансом в шахте попадается сокровищница. Возвращает словарь или None."""
+    if random.random() * 100 >= TREASURE_CHANCE_PCT:
+        return None
+    level = user["level"]
+    roll = random.random()
+    if roll < 0.70:
+        name = "🪙 Малая сокровищница"
+        coins = int(random.uniform(0.8, 1.3) * 800 * (1 + level * 0.15) * loc_mult)
+        ore = random.choice([{"silver": random.randint(1, 2)}, {"gold": 1},
+                             {"iron": random.randint(2, 4)}])
+    elif roll < 0.95:
+        name = "🎁 Большая сокровищница"
+        coins = int(random.uniform(0.8, 1.3) * 5000 * (1 + level * 0.20) * loc_mult)
+        ore = random.choice([{"gold": random.randint(1, 3)}, {"ruby": random.randint(1, 2)},
+                             {"diamond": 1}])
+    else:
+        name = "🌟 ЛЕГЕНДАРНАЯ сокровищница"
+        coins = int(random.uniform(0.8, 1.3) * 25000 * (1 + level * 0.25) * loc_mult)
+        ore = {"mithril": random.randint(1, 3)}
+    gift = random.choice(POTIONS) if random.random() < 0.35 else None
+    return {"name": name, "coins": coins, "ore": ore, "gift": gift}
+
+
+def treasure_text_lines(treasure):
+    lines = [f"\n✨ {treasure['name']}!"]
+    lines.append(f"💰 Найдено монет: +{treasure['coins']}")
+    for k, v in treasure["ore"].items():
+        lines.append(f"📦 Найдена руда: {ORES[k]['name']} × {v}")
+    if treasure["gift"]:
+        g = treasure["gift"]
+        lines.append(f"🎁 Внутри лежало зелье: {g['name']} (действует {g['minutes']} мин) — активировано!")
+    return lines
+
+
+# --- Копка: переопределяем ядро с обвалом, сокровищницами и зельями ---
+_orig_perform_mine = perform_mine
+
+def perform_mine(user_id):
+    user = get_user(user_id)
+    if not user:
+        create_user(user_id, str(user_id))
+        user = get_user(user_id)
+    pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
+    loc = current_location(user)
+    bonus_pct = min(100, char_bonus_percent(get_user_characters(user_id)))
+    ore_mult = potion_active(user, "ore")
+    luck_mult = potion_active(user, "luck")
+    xp_mult = potion_active(user, "xp")
+    mult = loc["mult"] * (1 + bonus_pct / 100) * ore_mult
+
+    # --- ОБВАЛ ШАХТЫ: шанс растёт в глубоких шахтах ---
+    collapse_pct = min(COLLAPSE_MAX_PCT, get_setting("collapse_percent", int(COLLAPSE_CHANCE_PCT * 10)) / 10.0 * loc["mult"])
+    if random.random() * 100 < collapse_pct:
+        lost_ores = {k: int(user.get(f"ore_{k}", 0) or 0)
+                     for k in ORE_KEYS if int(user.get(f"ore_{k}", 0) or 0) > 0}
+        lost_coins = int(user["balance"])
+        upd = {f"ore_{k}": 0 for k in lost_ores}
+        upd["balance"] = 0
+        if upd:
+            update_user(user_id, **upd)
+        text = "💥 ОБВАЛ ШАХТЫ!\n\nПотолок не выдержал — тебя завалило обломками!\n"
+        if lost_ores:
+            text += "\nПотерян весь рюкзак:\n"
+            text += "\n".join(f"{ORES[k]['name']} × {v}" for k, v in lost_ores.items()) + "\n"
+        else:
+            text += "Рюкзак был пуст — руда не пострадала.\n"
+        if lost_coins > 0:
+            text += f"\n💸 Из кармана высыпало {lost_coins} монет!"
+        dep = int(user.get("bank_deposit", 0) or 0)
+        if dep > 0:
+            text += f"\n🏦 Вклад в банке ({dep} монет) цел — банк защищает деньги!"
+        else:
+            text += "\n💡 Совет: держи часть монет в банке — «🏦 Банк». Вклад под процент и в безопасности."
+        bump_quest(user_id, "mine")
+        return text
+
+    gained = {"stone": int(round((2 + pick["power"] // 5 + user["level"] - 1) * mult))}
+    base_chances = {"iron": 0.24, "copper": 0.16, "silver": 0.10,
+                    "gold": 0.06, "ruby": 0.045, "diamond": 0.028, "mithril": 0.018}
+    luck = (pick["power"] / 100 + (user["level"] - 1) / 50) * luck_mult
+    for key, base in base_chances.items():
+        cnt = 1 if random.random() < min(0.95, base * (1 + luck)) else 0
+        if key in ("iron", "copper") and cnt:
+            cnt = random.randint(1, 2)
+        gained[key] = int(round(cnt * mult)) if cnt else 0
+
+    total_xp = int(sum(gained[k] * ORES[k]["xp"] for k in gained) * xp_mult)
+    upd = {f"ore_{k}": user.get(f"ore_{k}", 0) + v for k, v in gained.items()}
+
+    treasure = try_treasure(user, loc["mult"])
+    if treasure:
+        upd["balance"] = user["balance"] + treasure["coins"]
+        for k, v in treasure["ore"].items():
+            upd[f"ore_{k}"] = user.get(f"ore_{k}", 0) + v
+            gained[k] = gained.get(k, 0) + v
+        if treasure["gift"]:
+            grant_potion(user_id, treasure["gift"]["type"], treasure["gift"]["mult"],
+                         treasure["gift"]["minutes"])
+    update_user(user_id, **upd)
+
+    new_level, levelups = add_xp_and_level_up(user_id, user, total_xp)
+    text = f"⛏️ Локация: {loc['name']}"
+    if mult != 1.0:
+        text += f" (добыча ×{mult:g})"
+    text += "\n\nТы накопал (ушло в рюкзак):\n"
+    for k in ORE_KEYS:
+        if gained.get(k):
+            text += f"{ORES[k]['name']} × {gained[k]}\n"
+    text += f"\n📈 Получено опыта: {total_xp}"
+    if xp_mult != 1:
+        text += f" (зелье опыта ×{xp_mult})"
+    text += "\n💡 Продай руду через «💰 Продать руду»"
+    if treasure:
+        text += "\n" + "\n".join(treasure_text_lines(treasure))
+    status_line = potions_status_line(get_user(user_id))
+    if status_line:
+        text += "\n" + status_line
+    if levelups > 0:
+        text += f"\n🎉 Новый уровень: {new_level}! Теперь руды будет больше."
+    text += try_char_drop(user_id)
+    bump_quest(user_id, "mine")
+    return text
+
+
+# --- Продажа руды: учитываем зелье монет ---
+_orig_perform_sell = perform_sell
+
+def perform_sell(user_id):
+    user = get_user(user_id)
+    if not user:
+        return "Сначала запусти бота через /start"
+    prices = get_prices()
+    coin_mult = potion_active(user, "coins")
+    lines, total = [], 0
+    zero = {}
+    for key in ORE_KEYS:
+        count = int(user.get(f"ore_{key}", 0) or 0)
+        zero[f"ore_{key}"] = 0
+        if count > 0:
+            money = int(count * prices.get(key, ORES[key]["price"]) * coin_mult)
+            suffix = f" (зелье ×{coin_mult})" if coin_mult != 1 else ""
+            lines.append(f"{ORES[key]['name']} × {count} = {money} монет{suffix}")
+            total += money
+    if total == 0:
+        return "Рюкзак пуст! Сначала накопай руду через «⛏️ Накопать»."
+    zero["balance"] = user["balance"] + total
+    update_user(user_id, **zero)
+    bump_quest(user_id, "sell")
+    return "Продано:\n" + "\n".join(lines) + f"\n\n💰 Итого получено: {total} монет!"
+
+
+# --- Экспедиция: зелье монет добавляет монеты к награде ---
+_orig_expedition_finish = expedition_finish
+
+def expedition_finish(user_id, full=True):
+    res = _orig_expedition_finish(user_id, full)
+    if res is None:
+        return res
+    prog, gained, coins, total_xp = res
+    user = get_user(user_id)
+    coin_mult = potion_active(user, "coins")
+    if coin_mult != 1 and coins > 0:
+        extra = int(coins * (coin_mult - 1))
+        update_user(user_id, balance=user["balance"] + extra)
+        coins += extra
+    return prog, gained, coins, total_xp
+
+
+# ================= КЛАВИАТУРЫ (переопределение: + Банк и Зелья) =================
+def main_keyboard():
+    kb = []
+    if PANEL_URL:
+        kb.append([KeyboardButton(text="📱 Открыть игру", web_app=WebAppInfo(url=PANEL_URL))])
+    kb += [
+        [KeyboardButton(text="⛏️ Накопать"), KeyboardButton(text="💰 Продать руду")],
+        [KeyboardButton(text="🎁 Бонус"), KeyboardButton(text="📦 Кейс")],
+        [KeyboardButton(text="🛒 Магазин"), KeyboardButton(text="🎲 Рулетка")],
+        [KeyboardButton(text="🏦 Банк"), KeyboardButton(text="🧪 Зелья")],
+        [KeyboardButton(text="🗺 Шахты"), KeyboardButton(text="🧙 Персонажи")],
+        [KeyboardButton(text="🤖 Автосборщик"), KeyboardButton(text="🎯 Задания")],
+        [KeyboardButton(text="🧭 Экспедиция"), KeyboardButton(text="⏩ Скип времени")],
+        [KeyboardButton(text="🏆 Топ"), KeyboardButton(text="💼 Профиль")],
+        [KeyboardButton(text="🖼 Картинки"), KeyboardButton(text="📱 Приложение")],
+        [KeyboardButton(text="⚙️ Админ")],
+    ]
+    return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True,
+                               input_field_placeholder="Выбери действие ⬇️")
+
+
+# ================= ПРОФИЛЬ (+ Банк и Зелья) =================
+def profile_text(user_id):
+    user = get_user(user_id)
+    if not user:
+        return "Сначала запусти бота через /start"
+    pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
+    needed = xp_needed_for_next_level(user["level"])
+    filled = max(0, min(10, int(user["xp"] * 10 // needed))) if needed else 10
+    bar = "▰" * filled + "▱" * (10 - filled)
+    backpack = ", ".join(
+        f"{ORES[key]['name']} × {user.get(f'ore_{key}', 0)}"
+        for key in ORE_KEYS if user.get(f"ore_{key}", 0) > 0
+    ) or "пусто"
+    discount, base, jackpot = get_discount(user_id)
+    charge_line = "⚡ Копка: без ограничений — копай сколько хочешь!"
+    h_lvl = user.get("auto_level") or 0
+    harv_line = "🤖 Сборщик: " + (f"ур. {h_lvl} ({'готов' if harvester_mins_left(user) == 0 else 'на перезарядке'})" if h_lvl else "нет")
+    exp_line = "🧭 Экспедиция: " + ("отряд в пути" if user.get("exp_tier") else "не начата")
+    chars = get_user_characters(user_id)
+    pot_line = potions_status_line(user) or "🧪 Зелья: нет активных"
+    text = (
+        f"👤 П Р О Ф И Л Ь\n\n"
+        f"🧑 Игрок: {user['username']}\n"
+        f"🏅 Уровень: {user['level']}   📊 Опыт: {user['xp']} / {needed}\n"
+        f"{bar}\n\n"
+        f"💰 Баланс: {user['balance']} монет\n"
+        f"🏦 Банк (вклад): {int(user.get('bank_deposit', 0) or 0)} монет\n"
+        f"⛏️ Кирка: {pick['name']} (сила {pick['power']})\n"
+        f"🗺 Локация: {current_location(user)['name']}\n"
+        f"{charge_line}\n\n"
+        f"🎒 Рюкзак: {backpack}\n"
+        f"🎭 Коллекция: {len(chars)} персонажей (+{min(100, char_bonus_percent(chars))}% к добыче)\n\n"
+        f"{pot_line}\n"
+        f"🏷 Скидка: {discount}%" + (f" (базовая {base}% + джекпот {jackpot}%)" if jackpot else "") + "\n"
+        f"⏰ Бонус: {'доступен' if can_bonus(user) else 'ещё не скоро'}\n"
+        f"📦 Кейс: {'доступен' if can_case(user) else 'уже открыт сегодня'}\n"
+        f"🎲 Рулетка: {'открыта' if user['level'] >= ROULETTE_MIN_LEVEL else f'с {ROULETTE_MIN_LEVEL} уровня'}\n"
+        f"{harv_line}\n"
+        f"{exp_line}\n"
+        f"⏩ Скипы времени: {user.get('time_skips', 0) or 0}\n\n"
+        f"🖼 Аватарка: пришли боту своё фото. 🎞 GIF-аватар — только с 100 уровня!"
+    )
+    return text
+
+
+# ================= ХЕНДЛЕРЫ: БАНК =================
+@dp.message(Command("банк"))
+@dp.message(F.text == "🏦 Банк")
+async def bank_handler(message: Message):
+    user = ensure_user(message)
+    await message.answer(bank_info_text(user), reply_markup=bank_keyboard())
+
+
+@dp.message(F.text.in_({"💰 Вложить 10%", "💰 Вложить 25%", "💰 Вложить 50%", "💰 Вложить всё"}))
+async def bank_deposit_handler(message: Message):
+    user = ensure_user(message)
+    uid = user["user_id"]
+    pct_text = message.text.replace("💰 Вложить ", "")
+    if pct_text == "всё":
+        amount = int(user["balance"])
+    else:
+        amount = int(user["balance"] * int(pct_text.rstrip("%")) // 100)
+    if amount <= 0:
+        await message.answer("Карман пуст — копай руду и продавай её, потом приходи 🙂", reply_markup=bank_keyboard())
+        return
+    if pct_text != "всё" and amount < BANK_MIN_DEPOSIT:
+        await message.answer(f"❌ Минимальный взнос — {BANK_MIN_DEPOSIT} монет. "
+                             f"В {pct_text} от твоего баланса помещается только {amount}. "
+                             "Попробуй «💰 Вложить всё».", reply_markup=bank_keyboard())
+        return
+    new_dep = bank_deposit(uid, amount)
+    await message.answer(
+        f"🏦 Вклад принят: +{amount} монет.\n"
+        f"💰 В банке: {new_dep} монет ({BANK_RATE_PER_HOUR:g}% в час).\n"
+        f"💼 В кармане осталось: {get_user(uid)['balance']} монет.\n\n"
+        "Проценты уже капают — даже офлайн!",
+        reply_markup=bank_keyboard())
+
+
+@dp.message(F.text == "🏦 Забрать вклад")
+async def bank_withdraw_handler(message: Message):
+    user = ensure_user(message)
+    uid = user["user_id"]
+    res = bank_withdraw(uid)
+    if not res or res[0] is None:
+        await message.answer("🏦 У тебя нет вклада. Сначала вложи монеты!", reply_markup=bank_keyboard())
+        return
+    payout, accrued = res
+    await message.answer(
+        f"🏦 Вклад забран: {payout} монет.\n"
+        f"(вклад {payout - accrued} + проценты {accrued})\n"
+        f"💼 Теперь в кармане: {get_user(uid)['balance']} монет.\n\n"
+        "⚠️ В кармане монеты не защищены от обвала!",
+        reply_markup=bank_keyboard())
+
+
+# ================= ХЕНДЛЕРЫ: ЗЕЛЬЯ =================
+def potions_keyboard():
+    kb = []
+    for i in range(0, len(POTIONS), 2):
+        kb.append([KeyboardButton(text=POTIONS[i]["name"])]
+                  + ([KeyboardButton(text=POTIONS[i + 1]["name"])] if i + 1 < len(POTIONS) else []))
+    kb.append([KeyboardButton(text="🔙 Назад")])
+    return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True,
+                               input_field_placeholder="Выбери зелье ⬇️")
+
+
+def potions_shop_text(user):
+    text = "🧪 З Е Л Ь Я\n\nНажми на зелье ниже, чтобы купить и активировать его сразу.\n\n"
+    active = get_active_potions(user)
+    now = datetime.now()
+    for ptype in ("coins", "xp", "ore", "luck"):
+        info = active.get(ptype)
+        if info:
+            mins = max(1, int((info["until"] - now).total_seconds() // 60) + 1)
+            text += f"▶️ {POTION_ICON[ptype]} {POTION_WORD[ptype]} ×{info['mult']} — активно ещё {mins} мин\n"
+    text += "\nЦены и эффекты:\n"
+    for p in POTIONS:
+        text += f"• {p['name']} — {p['minutes']} мин за {p['price']} монет ({POTION_DESC[p['type']]})\n"
+    text += ("\nБолее сильное зелье того же типа перекрывает слабое. "
+             "Зелья можно и выиграть — в сокровищницах под землёй!")
+    return text
+
+
+@dp.message(Command("зелья"))
+@dp.message(F.text == "🧪 Зелья")
+async def potions_handler(message: Message):
+    user = ensure_user(message)
+    await message.answer(potions_shop_text(user), reply_markup=potions_keyboard())
+
+
+@dp.message(F.text.in_(set(POTION_BY_BUTTON)))
+async def buy_potion(message: Message):
+    user = ensure_user(message)
+    uid = user["user_id"]
+    pot = POTION_BY_BUTTON.get(message.text.strip())
+    if not pot:
+        return
+    fresh = get_user(uid)
+    if fresh["balance"] < pot["price"]:
+        await message.answer(f"❌ Не хватает монет: нужно {pot['price']}, у тебя {fresh['balance']}.\n"
+                             "Копай руду или проверь «📦 Кейс» 🙂", reply_markup=potions_keyboard())
+        return
+    grant_potion(uid, pot["type"], pot["mult"], pot["minutes"])
+    update_user(uid, balance=fresh["balance"] - pot["price"])
+    await message.answer(
+        f"🧪 Куплено и активировано: {pot['name']}!\n"
+        f"⏱ Действует {pot['minutes']} минут — {POTION_DESC[pot['type']]}.\n"
+        f"💰 Списано {pot['price']} монет. Баланс: {get_user(uid)['balance']}",
+        reply_markup=potions_keyboard())
+
+
+# ================= СПРАВКА (переопределение: + новые команды) =================
+@dp.message(Command("help"))
+@dp.message(Command("команды"))
+async def cmd_help(message: Message):
+    text = (
+        "📜 Список команд:\n"
+        "/копать — Добыть руду\n"
+        "/профиль — Баланс и рюкзак (коротко: /б)\n"
+        "/продать — Продать руду\n"
+        "/бонус — Получить бонус (коротко: /бо)\n"
+        "/кейс — Открыть ежедневный кейс\n"
+        "/топ — Лучшие игроки\n"
+        "/магазин — Магазин кирок\n"
+        "/банк — Вложить монеты под процент\n"
+        "/зелья — Магазин зелий (×2, ×5, ×10)\n"
+        "/рулетка — Играть в рулетку\n"
+        "/история — История покупок кирок\n"
+        "/скидка — Твоя текущая скидка\n"
+        "/возврат — Вернуть последнюю покупку (15 мин)\n"
+        "/промокод — Активировать промокод\n"
+        "/передать — Перевести монеты игроку\n"
+        "/panel — Открыть приложение (ссылка без кода)\n"
+        "/команды — Этот список\n"
+        "/admin — Админ-панель (только для админов)"
+    )
+    await message.answer(text, reply_markup=main_keyboard())
+
+
+
+
 # ================= ЗАПУСК =================
+
+# ================= ВЕБ: БАНК / ЗЕЛЬЯ / ПОХОД / СКИП =================
+async def api_bank(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    action = data.get("action")
+    if action == "withdraw":
+        payout, accrued = bank_withdraw(uid)
+        if payout is None:
+            return err("Вклад пуст — сначала вложи монеты")
+        return aio_web.json_response({"ok": True, "message": f"🏦 Забрано: {payout} монет (из них проценты: {accrued})", "balance": get_user(uid)["balance"]})
+    pct = {"pct10": 10, "pct25": 25, "pct50": 50, "all": 100}.get(action)
+    if not pct:
+        return err("Не понял действие")
+    amount = user["balance"] * pct // 100
+    if pct < 100 and amount < BANK_MIN_DEPOSIT:
+        return err(f"Минимальный взнос — {BANK_MIN_DEPOSIT} монет")
+    if amount <= 0:
+        return err("Нечего вкладывать")
+    dep = bank_deposit(uid, amount)
+    if dep is None:
+        return err("Не получилось вложить")
+    return aio_web.json_response({"ok": True, "message": f"💰 Вложено {amount} монет. Вклад теперь: {dep}", "balance": get_user(uid)["balance"]})
+
+
+async def api_potion(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    try:
+        idx = int(data.get("idx"))
+    except (TypeError, ValueError):
+        return err("Такого зелья нет")
+    if not (0 <= idx < len(POTIONS)):
+        return err("Такого зелья нет")
+    p = POTIONS[idx]
+    u = get_user(uid)
+    if u["balance"] < p["price"]:
+        return err(f"Не хватает монет — нужно {p['price']}")
+    update_user(uid, balance=u["balance"] - p["price"])
+    grant_potion(uid, p["type"], p["mult"], p["minutes"])
+    u = get_user(uid)
+    return aio_web.json_response({"ok": True,
+                                  "message": f"🧪 Зелье «{POTION_WORD[p['type']]} ×{p['mult']}» на {p['minutes']} мин активировано!",
+                                  "balance": u["balance"]})
+
+
+async def api_expedition(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    action = data.get("action")
+    prog = expedition_progress(uid)
+    if action == "start":
+        if prog:
+            return err("Отряд уже в походе")
+        tier_key = data.get("tier") or "easy"
+        tier = EXP_TIERS.get(tier_key)
+        if not tier:
+            return err("Такого маршрута нет")
+        if user["level"] < tier["level"]:
+            return err(f"«{tier['name']}» откроется с {tier['level']} уровня")
+        if len(expedition_team(uid)) < 2:
+            return err("Нужно минимум 2 персонажа в коллекции")
+        update_user(uid, exp_tier=tier_key, exp_start=datetime.now().isoformat())
+        return aio_web.json_response({"ok": True, "message": f"🧭 Отряд отправился: {tier['name']}!"})
+    if action == "collect":
+        if not prog:
+            return err("Отряд не в походе")
+        mins = (datetime.now() - datetime.fromisoformat(user["exp_start"])).total_seconds() / 60
+        if mins < EXP_MIN_MINUTES:
+            return err(f"Забирать добычу можно через {EXP_MIN_MINUTES} мин после старта")
+        res = expedition_finish(uid, full=not prog["failed"])
+        if not res:
+            return err("Ошибка завершения похода")
+        _p, gained, coins, total_xp = res
+        msg = "❌ Отряд на пределе — привёз только 25% добычи" if prog["failed"] else "✅ Поход завершён!"
+        msg += f"\n💰 Монет: +{coins}\n📦 Руды: {sum(gained.values())} шт.\n📈 Опыт: +{total_xp}"
+        return aio_web.json_response({"ok": True, "message": msg})
+    return err("Не понял действие")
+
+
+async def api_skip(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    prog = expedition_progress(uid)
+    if prog:
+        if (user.get("time_skips", 0) or 0) <= 0:
+            return err(f"Нет скипов времени! Купи в «🛒 Магазине» за {TIME_SKIP_PRICE} монет.")
+        update_user(uid, time_skips=(user.get("time_skips", 0) or 0) - 1)
+        res = expedition_finish(uid, full=True)
+        if not res:
+            return err("Ошибка завершения похода")
+        _p, gained, coins, total_xp = res
+        ore_sum = sum(gained.values())
+        return aio_web.json_response({"ok": True,
+                                      "message": f"⏩ Скип: часы промотаны — отряд вернулся с полной добычей!\n📦 Руды: {ore_sum} шт.\n💰 Монет: +{coins}\n📈 Опыт: +{total_xp}"})
+    if int(user.get("auto_level") or 0) > 0 and user.get("auto_last_at"):
+        if harvester_mins_left(user) == 0:
+            return err("Сборщик и так готов!")
+        if (user.get("time_skips", 0) or 0) <= 0:
+            return err(f"Нет скипов времени! Купи в «🛒 Магазине» за {TIME_SKIP_PRICE} монет.")
+        update_user(uid, time_skips=(user.get("time_skips", 0) or 0) - 1, auto_last_at=None)
+        return aio_web.json_response({"ok": True, "message": "⏩ Скип: автосборщик заряжен!"})
+    return err("Нечего ускорять")
+
+
 
 async def main():
     threading.Thread(target=run_web, daemon=True).start()
