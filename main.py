@@ -4,8 +4,8 @@
 # =====================================================================
 #  ИГРОВОЕ ЯДРО:
 #   • Копка руды — 8 видов руды (камень…мифрил), шанс редкой растёт от
-#     кирки, уровня и зелья удачи. Кулдаун 3 сек, заряды копки: +1 каждые
-#     30 мин, максимум 10 (у новичка 5).
+#     кирки, уровня и зелья удачи. Копать можно без ограничений.
+#     Энергия (⚡) — только для походов и башни: +1 каждые 30 мин, макс 10.
 #   • Локации шахт — 6 шт., открываются по уровню, множитель добычи ×1…×4.
 #   • Кирки — 8 шт. от деревянной до ЛЕГЕНДАРНОЙ (сила 0…15000).
 #   • Персонажи — 24 аниме-персонажа + старая коллекция, 6 редкостей,
@@ -55,7 +55,7 @@
 #     до ур. 20, бонус растёт с уровнем. Работают все одновременно.
 #   • 🗼 Башня глубин: бесконечные этажи (сила ×1,35 за этаж). Шанс
 #     победы зависит от твоей силы. Победа: монеты, опыт, шанс 35%
-#     на редкую руду. Провал = минус 2 этажа. Цена: 1 заряд + кулдаун
+#     на редкую руду. Провал = минус 2 этажа. Цена: 1 энергия + кулдаун
 #     10 мин.
 #   • 🏆 Достижения: 17 штук от «Первой тысячи» до «Грозы владык»
 #     (1 000 000 урона боссам). Проверяются автоматически.
@@ -120,11 +120,11 @@ RARITY_POWER = {"обычный": 1, "редкий": 2, "эпический": 3.
 RARITY_CONVERT = {"обычный": 300, "редкий": 1000, "эпический": 3000,
                   "легендарный": 8000, "мифический": 20000, "уникальный": 40000}
 EXP_TIERS = {
-    "easy":   {"name": "🌿 Лёгкая",  "rar": 0, "level": 1,  "mult": 1.0,
+    "easy":   {"name": "🌿 Лёгкая",  "rar": 0, "level": 1,  "mult": 1.0, "energy": 1,
                "fatigue_per_hour": 10, "food_per_hour": 8},
-    "medium": {"name": "⚔️ Средняя", "rar": 1, "level": 15, "mult": 2.2,
+    "medium": {"name": "⚔️ Средняя", "rar": 1, "level": 15, "mult": 2.2, "energy": 2,
                "fatigue_per_hour": 14, "food_per_hour": 10},
-    "hard":   {"name": "🌋 Сложная", "rar": 3, "level": 30, "mult": 4.0,
+    "hard":   {"name": "🌋 Сложная", "rar": 3, "level": 30, "mult": 4.0, "energy": 3,
                "fatigue_per_hour": 18, "food_per_hour": 12},
 }
 EXP_FAIL_SHARE = 0.25  # при провале отряд привозит 25% накопленного
@@ -456,7 +456,8 @@ def init_db():
             pass
         # Новые поля: скипы времени и активная экспедиция
         for col, typ in [("time_skips", "INTEGER DEFAULT 0"),
-                         ("exp_tier", "TEXT"), ("exp_start", "TEXT")]:
+                         ("exp_tier", "TEXT"), ("exp_start", "TEXT"),
+                         ("mine_block_until", "TEXT")]:
             try:
                 cur.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
             except sqlite3.OperationalError:
@@ -585,6 +586,7 @@ def get_user(user_id):
     d.setdefault("time_skips", 0)
     d.setdefault("exp_tier", None)
     d.setdefault("exp_start", None)
+    d.setdefault("mine_block_until", None)
 
     return d
 
@@ -1238,7 +1240,7 @@ async def cmd_transfer(message: Message):
 async def mine_action(message: Message):
     user = ensure_user(message)
     text = perform_mine(user["user_id"])
-    if images_on(user["user_id"]) and text and not text.startswith(("Подожди", "😴")):
+    if images_on(user["user_id"]) and text and not text.startswith(("Подожди", "😴", "🧱")):
         loc = current_location(user)
         if await try_send_img(message, f"{loc['key']}.jpg", text):
             return
@@ -1989,7 +1991,7 @@ async def expedition_handler(message: Message):
         tier = EXP_TIERS[key]
         ok = len(team) >= 2 and user["level"] >= tier["level"]
         mark = "✅" if ok else "🔒"
-        lines.append(f"{mark} {tier['name']} — добыча ×{tier['mult']:g}, нужно {tier['level']} ур. и 2+ персонажей"
+        lines.append(f"{mark} {tier['name']} ⚡{tier['energy']} — добыча ×{tier['mult']:g}, нужно {tier['level']} ур. и 2+ персонажей"
                      + (f" от редких и выше" if tier["rar"] > 0 else " (все персонажи)"))
         if ok:
             rows.append([KeyboardButton(text=btn)])
@@ -2009,15 +2011,22 @@ async def expedition_start(message: Message):
     if user["level"] < tier["level"]:
         await message.answer(f"🔒 Нужен {tier['level']} уровень. У тебя {user['level']}.")
         return
+    need_e = tier.get("energy", 1)
+    charges, _ = mine_charges_sync(uid)
+    if charges < need_e:
+        await message.answer(f"⚡ Не хватает энергии (нужно {need_e}, есть {charges}).\n"
+                             "Энергия копится сама: +1 каждые 30 мин — тратится только на походы и башню, копать можно без неё.")
+        return
     team = [c for c, ch in expedition_team(uid)
             if RARITY_ORDER.index((ch or {}).get("rar", "обычный")) >= tier["rar"]]
     if len(team) < 2:
         await message.answer(f"❌ Для похода «{tier['name']}» нужно минимум 2 подходящих персонажа "
                              f"(подходят: {'все' if tier['rar'] == 0 else 'от ' + RARITY_ORDER[tier['rar']] + ' и выше'}).")
         return
-    update_user(uid, exp_tier=tier_key, exp_start=datetime.now().isoformat())
+    update_user(uid, exp_tier=tier_key, exp_start=datetime.now().isoformat(),
+                mine_charges=charges - need_e)
     await message.answer(
-        f"🧭 Отряд из {len(team)} персонажей отправился в поход «{tier['name']}»!\n"
+        f"🧭 Отряд из {len(team)} персонажей отправился в поход «{tier['name']}» (⚡ −{need_e}, осталось {charges - need_e}/{MINE_MAX_CHARGES})!\n"
         f"⚔️ Сила отряда: {sum(RARITY_POWER.get((get_char(c) or {}).get('rar', 'обычный'), 1) for c in team)}\n"
         f"Добыча копится в реальном времени — смотри «📊 Обновить статус».\n"
         f"🥵 Усталость и 🍲 еда растут со временем: не забудь забрать отряд, "
@@ -2986,7 +2995,31 @@ nav{position:fixed;bottom:0;left:0;right:0;background:rgba(22,22,24,.82);backdro
 .avatar{width:112px;height:112px;border-radius:50%;object-fit:cover;border:3px solid #c6ff00;box-shadow:0 0 26px rgba(198,255,0,.35);margin:10px auto;display:block}
 .pickrow{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:10px}
 .pickimg{width:34px;height:34px;border-radius:8px;object-fit:cover}
-img[src*="avatar_"]{border-radius:50%;object-fit:cover}</style></head><body>
+img[src*="avatar_"]{border-radius:50%;object-fit:cover}
+/* === COMPACT UI v2 (в стиле примера Arcanum) === */
+body{padding-bottom:84px}
+.header{padding:10px 14px;font-size:19px}
+.chips{justify-content:flex-start}
+.chip{background:#202026;border:1px solid #2e2e36;border-radius:999px;padding:6px 12px;font-size:13px}
+.card{margin:8px 10px;padding:12px;border-radius:18px;background:#191920;border:1px solid #26262c;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.card h3{font-size:15px;margin-bottom:6px}
+.btn{padding:13px;border-radius:15px;font-size:15px;margin-top:7px}
+.btn.big{padding:16px;font-size:18px;border-radius:16px;letter-spacing:.2px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px}
+.grid2 .btn{margin-top:0}
+.grid2 .btn:nth-child(odd):last-child{grid-column:1/-1}
+.hero{margin:6px 10px 0}
+.mine-img{width:100%;height:30vh;min-height:130px;max-height:280px;object-fit:cover;border-radius:20px;margin-bottom:8px}
+.loc-line{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:2px}
+.item{padding:8px;margin-top:8px;border-radius:14px}
+.item img,.item .ph{width:48px;height:48px;border-radius:12px}
+.oreslot{padding:8px 10px;margin-top:6px;border-radius:12px;background:#22222a}
+.mbox{border-radius:22px 22px 0 0;padding:14px;max-height:88vh}
+.mbig{width:86%;max-height:38vh;object-fit:cover;margin:8px auto;border-radius:16px}
+nav{padding:7px 4px calc(7px + env(safe-area-inset-bottom))}
+.tab .i{font-size:20px}
+input{padding:9px;margin-top:5px;font-size:14px}
+</style></head><body>
 <div class="header"><span class="htitle">⛏️ Аниме-шахты</span><div class="chips"><span class="chip bal" id="balchip">💰 <span id="bal">0</span></span><span class="chip">🏅 <span id="lvl">1</span></span><span class="chip">⚡ <span id="chg">0/10</span></span></div></div>
 <div class="xpwrap"><div class="xpbar" id="xpbar"></div></div>
 <div id="toast"></div>
@@ -3064,7 +3097,7 @@ function openModal(kind,idx){
 async function act(ep,extra){
  let d;
  try{d=await api(ep,extra?Object.assign({token:TOKEN},extra):{token:TOKEN})}catch(e){return}
-if(ep !=='mine')toast(d.message||d.error||'Готово');
+ if(!d.ok)toast(d.error||'Ошибка');else if(ep!=='mine')toast(d.message||'Готово');
  if(d.ok){
   const m=d.message||'';
   if(m.indexOf('ДЖЕКПОТ')>=0||m.indexOf('Джекпот')>=0){SND.jackpot();jpShow()}
@@ -3109,12 +3142,10 @@ chars(){
 },
 home(){
  let h='';
- if(S.location_img)h+='<img class="mine-img" src="'+S.location_img+'" onerror="this.remove()">';
- h+='<div class="card"><b>'+esc(S.location)+'</b> <span class="tag">⛏ '+esc(S.pickaxe)+'</span><br><span class="tag">'+(S.mine_ready?'⛏ Шахта готова ✅':'⏳ Подожди '+S.mine_wait+' сек.')+'</span>';
- h+='<button class="btn g" data-act="mine">⛏ Копать</button>';
- h+='<button class="btn b" data-act="sell">💰 Продать руду ('+S.bag_value+' монет)</button>';
- h+='<button class="btn b" data-act="bonus">🎁 Бонус ('+esc(S.bonus_left)+')</button>';
- h+='<button class="btn b" data-act="case">📦 Открыть кейс</button></div>';
+ if(S.location_img)h+='<div class="hero"><img class="mine-img" src="'+S.location_img+'" onerror="this.remove()"></div>';
+ h+='<div class="card"><div class="loc-line"><b>'+esc(S.location)+'</b><span class="tag">⛏ '+esc(S.pickaxe)+'</span></div><span class="tag">'+(S.mine_ready?'⛏ Шахта готова ✅':'🧱 В поисках новой шахты… '+S.mine_wait+' сек.')+'</span>';
+ h+='<button class="btn g big" data-act="mine">⛏ Копать</button>';
+ h+='<div class="grid2"><button class="btn b" data-act="sell">💰 Продать ('+S.bag_value+')</button><button class="btn b" data-act="bonus">🎁 Бонус ('+esc(S.bonus_left)+')</button><button class="btn b" data-act="case">📦 Открыть кейс</button></div></div>';
  h+='<div class="card"><h3>🎲 Рулетка</h3><pre id="wheel">'+esc(S.roulette_info)+'</pre>';
  if(S.roulette_open){h+='<input id="bet" type="number" placeholder="Ставка '+S.roulette_min+'–'+S.roulette_max+'"><button class="btn r" onclick="doSpin()">🎲 Крутить</button>'}else{h+='<p class="tag">🔒 Откроется с '+S.roulette_min_level+' уровня</p>'}
  h+='</div><div class="card"><h3>🎟 Промокод</h3><input id="promo" placeholder="Промокод"><button class="btn b" onclick="doPromo()">Активировать</button></div>';
@@ -3232,7 +3263,7 @@ exp(){
   h+='<button class="btn b" style="margin-top:8px" onclick="doSkip()">⏩ Скип времени</button>';h+='<button class="btn g" style="margin-top:8px" onclick="doSkipN(10)">⏩ Скипнуть ×10</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:1})">🛒 Купить скип ×1</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:10})">🛒 Купить скип ×10</button>';
  }else{
   h+='<p class="tag">Отправь отряд (нужно 2+ персонажа) — добыча копится даже офлайн. Провал = только 25% добычи!</p>';
-  [['easy','🌿 Лёгкая'],['medium','⚔️ Средняя'],['hard','🌋 Сложная']].forEach(t=>{
+  [['easy','🌿 Лёгкая ⚡1'],['medium','⚔️ Средняя ⚡2'],['hard','🌋 Сложная ⚡3']].forEach(t=>{
    h+='<button class="btn b" style="width:100%;margin-top:8px" onclick="doExp(\'start\',\''+t[0]+'\')">'+t[1]+'</button>';
   });
  }
@@ -3381,6 +3412,8 @@ def state_payload(user):
              "owned": i <= pidx, "next": i == pidx + 1, "img": img_url("pick_" + p["key"] + ".jpg")} for i, p in enumerate(PICKAXES)]
     roulette_info = "\\n".join(f"• {s['name']} — {int(s['chance'] * 100)}%" for s in ROULETTE_SECTORS)
     charges, chg_secs = mine_charges_sync(user["user_id"])
+    bu = user.get("mine_block_until")
+    mine_blocked_left = int(max(0, (datetime.fromisoformat(bu) - datetime.now()).total_seconds())) if bu else 0
     payload = {
         "ok": True,
         "charges": charges,
@@ -3395,7 +3428,7 @@ def state_payload(user):
         "auto_img": img_url("auto_mine.jpg"),
         "top_img": img_url("top.jpg"),
         "backpack": backpack, "bag_value": bag_value,
-        "mine_ready": charges > 0, "mine_wait": (chg_secs if charges <= 0 else 0),
+        "mine_ready": not mine_blocked_left, "mine_wait": mine_blocked_left,
         "bonus_ready": can_bonus(user), "bonus_left": bonus_left,
         "case_ready": can_case(user), "case_hours": get_setting("case_hours", CASE_COOLDOWN_HOURS),
         "shop": shop, "top_rich": top_rich, "top_level": top_level,
@@ -3496,7 +3529,7 @@ async def api_mine(request):
         return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
     msg = perform_mine(user["user_id"])
     u = get_user(user["user_id"])
-    return aio_web.json_response({"ok": not msg.startswith(("Подожди", "😴")), "message": msg,
+    return aio_web.json_response({"ok": not msg.startswith(("Подожди", "😴", "🧱")), "message": msg,
                                   "balance": u["balance"], "level": u["level"]})
 
 async def api_sell(request):
@@ -3697,7 +3730,7 @@ select{width:100%;padding:10px;border-radius:8px;border:none;background:#24242a;
 <div class="card"><h3>📊 Статистика</h3><div id="stats" class="tag">—</div></div>
 <div class="card"><h3>👥 Выдать игроку</h3>
 <input id="g_id" type="number" placeholder="ID игрока">
-<select id="g_field"><option value="coins">Монеты</option><option value="xp">Опыт</option><option value="level">Уровень</option><option value="stone">🪨 Камень</option><option value="iron">⚪ Железо</option><option value="copper">🟤 Медь</option><option value="silver">⚪ Серебро</option><option value="gold">🟡 Золото</option><option value="ruby">🔴 Рубины</option><option value="diamond">💎 Алмазы</option><option value="mithril">🔮 Мифрил</option><option value="charges">⚡ Заряды копки</option><option value="pickaxe">⛏️ Кирка (ключ ниже)</option><option value="char">🎭 Персонаж (ключ ниже)</option></select>
+<select id="g_field"><option value="coins">Монеты</option><option value="xp">Опыт</option><option value="level">Уровень</option><option value="stone">🪨 Камень</option><option value="iron">⚪ Железо</option><option value="copper">🟤 Медь</option><option value="silver">⚪ Серебро</option><option value="gold">🟡 Золото</option><option value="ruby">🔴 Рубины</option><option value="diamond">💎 Алмазы</option><option value="mithril">🔮 Мифрил</option><option value="charges">⚡ Энергия (походы/башня)</option><option value="pickaxe">⛏️ Кирка (ключ ниже)</option><option value="char">🎭 Персонаж (ключ ниже)</option></select>
 <input id="g_val" type="number" placeholder="Количество">
 <input id="g_extra" placeholder="Ключ кирки или персонажа (только для них)">
 <button class="btn b" onclick="give()">Выдать</button></div>
@@ -4230,9 +4263,9 @@ def profile_text(user_id):
     ) or "пусто"
     discount, base, jackpot = get_discount(user_id)
     charges_now, chg_next = mine_charges_sync(user_id)
-    charge_line = (f"⚡ Заряды копки: {charges_now}/{MINE_MAX_CHARGES} — полны!"
+    charge_line = (f"⚡ Энергия (походы/башня): {charges_now}/{MINE_MAX_CHARGES} — полны!"
                    if charges_now >= MINE_MAX_CHARGES else
-                   f"⚡ Заряды копки: {charges_now}/{MINE_MAX_CHARGES} (+1 через {chg_next // 60} мин {chg_next % 60} сек)")
+                   f"⚡ Энергия (походы/башня): {charges_now}/{MINE_MAX_CHARGES} (+1 через {chg_next // 60} мин {chg_next % 60} сек)")
     h_lvl = user.get("auto_level") or 0
     harv_line = "🤖 Сборщик: " + (f"ур. {h_lvl} ({'готов' if harvester_mins_left(user) == 0 else 'на перезарядке'})" if h_lvl else "нет")
     exp_line = "🧭 Экспедиция: " + ("отряд в пути" if user.get("exp_tier") else "не начата")
@@ -4473,8 +4506,13 @@ async def api_expedition(request):
             return err(f"«{tier['name']}» откроется с {tier['level']} уровня")
         if len(expedition_team(uid)) < 2:
             return err("Нужно минимум 2 персонажа в коллекции")
-        update_user(uid, exp_tier=tier_key, exp_start=datetime.now().isoformat())
-        return aio_web.json_response({"ok": True, "message": f"🧭 Отряд отправился: {tier['name']}!"})
+        need_e = tier.get("energy", 1)
+        charges, _ = mine_charges_sync(uid)
+        if charges < need_e:
+            return err(f"⚡ Не хватает энергии (нужно {need_e}, есть {charges}). Копится сама: +1 каждые 30 мин.")
+        update_user(uid, exp_tier=tier_key, exp_start=datetime.now().isoformat(),
+                    mine_charges=charges - need_e)
+        return aio_web.json_response({"ok": True, "message": f"🧭 Отряд отправился: {tier['name']}! (⚡ −{need_e}, осталось {charges - need_e}/{MINE_MAX_CHARGES})"})
     if action == "collect":
         if not prog:
             return err("Отряд не в походе")
@@ -5015,7 +5053,7 @@ def tower_text(user_id):
             f"🎯 Шанс победы: {int(chance * 100)}%\n"
             f"🏅 Награда за этаж: ~{int(3000 * floor * (1 + pv['coins'] / 100))} монет + опыт\n"
             f"💣 Проиграешь — упадёшь на 2 этажа вниз!\n"
-            f"⚡ Цена попытки: 1 заряд копки, перерыв 10 мин.")
+            f"⚡ Цена попытки: 1 энергия, перерыв 10 мин.")
     if left > 0:
         text += f"\n⏳ Следующая попытка через {left // 60} мин {left % 60} сек."
     return text
@@ -5030,7 +5068,7 @@ def tower_climb(user_id):
             return None, f"⏳ Стражи ещё не сменились. Жди {int(left // 60)} мин {int(left % 60)} сек."
     charges, _ = mine_charges_sync(user_id)
     if charges <= 0:
-        return None, f"⚡ Нет зарядов копки! Подожди пополнения (макс {MINE_MAX_CHARGES})."
+        return None, f"⚡ Нет энергии! Копится сама: +1 каждые 30 мин (макс {MINE_MAX_CHARGES})."
     user = get_user(user_id)
     pv = eg_passives(user)
     floor = int(user.get("tower_floor", 1) or 1)
@@ -5334,12 +5372,14 @@ def perform_mine(user_id):
     if not user:
         create_user(user_id, str(user_id))
         user = get_user(user_id)
-    # --- Гейт зарядов копки: без заряда копать нельзя ---
-    charges, chg_left = mine_charges_sync(user_id)
-    if charges <= 0:
-        return (f"😴 Заряды кончились! Следующий заряд через "
-                f"{chg_left // 60} мин {chg_left % 60} сек.")
-    update_user(user_id, mine_charges=charges - 1)
+    # --- Гейт обвала: после обвала 15 минут копать нельзя ---
+    bu = user.get("mine_block_until")
+    if bu:
+        left = (datetime.fromisoformat(bu) - datetime.now()).total_seconds()
+        if left > 0:
+            return (f"🧱 В поисках новой шахты… Копать можно через "
+                    f"{int(left) // 60} мин {int(left) % 60} сек.")
+        update_user(user_id, mine_block_until=None)
     pick = PICKAXE_BY_KEY[user["pickaxe_key"]]
     loc = current_location(user)
     bonus_pct = char_bonus_percent_with_stars(user_id)
@@ -5356,9 +5396,11 @@ def perform_mine(user_id):
         lost_coins = int(user["balance"])
         upd = {f"ore_{k}": 0 for k in lost_ores}
         upd["balance"] = 0
+        upd["mine_block_until"] = (datetime.now() + timedelta(minutes=15)).isoformat()
         if upd:
             update_user(user_id, **upd)
         text = "💥 ОБВАЛ ШАХТЫ!\n\nПотолок не выдержал — тебя завалило обломками!\n"
+        text += "⛏ 15 минут будешь в поисках новой шахты — копать нельзя.\n"
         if lost_ores:
             text += "\nПотерян весь рюкзак:\n" + "\n".join(f"{ORES[k]['name']} × {v}" for k, v in lost_ores.items()) + "\n"
         else:
