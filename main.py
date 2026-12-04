@@ -457,7 +457,7 @@ def init_db():
         # Новые поля: скипы времени и активная экспедиция
         for col, typ in [("time_skips", "INTEGER DEFAULT 0"),
                          ("exp_tier", "TEXT"), ("exp_start", "TEXT"),
-                         ("mine_block_until", "TEXT")]:
+                         ("mine_block_until", "TEXT"), ("reg_at", "TEXT")]:
             try:
                 cur.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
             except sqlite3.OperationalError:
@@ -587,6 +587,7 @@ def get_user(user_id):
     d.setdefault("exp_tier", None)
     d.setdefault("exp_start", None)
     d.setdefault("mine_block_until", None)
+    d.setdefault("reg_at", None)
 
     return d
 
@@ -3019,6 +3020,34 @@ body{padding-bottom:84px}
 nav{padding:7px 4px calc(7px + env(safe-area-inset-bottom))}
 .tab .i{font-size:20px}
 input{padding:9px;margin-top:5px;font-size:14px}
+/* === HUB v5 === */
+.hubbg{position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(600px 420px at 6% 10%,rgba(255,150,60,.10),transparent 60%),radial-gradient(520px 400px at 94% 16%,rgba(255,120,40,.08),transparent 60%),radial-gradient(700px 480px at 50% 104%,rgba(70,40,90,.35),transparent 70%)}
+.hubwrap{position:relative;z-index:1;padding:8px 12px 90px}
+.hubemblem{width:128px;height:128px;margin:16px auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:56px;background:radial-gradient(circle at 35% 30%,#4a3b28,#1c1610 72%);border:3px solid #b9884f;box-shadow:0 0 42px rgba(255,160,60,.22),inset 0 0 24px rgba(0,0,0,.6)}
+.hubrank{text-align:center;font-size:26px;font-weight:800;color:#ffd9a0}
+.hubrankxp{width:210px;height:8px;background:#262018;border-radius:6px;margin:10px auto 6px;overflow:hidden}
+.hubrankxp i{display:block;height:100%;background:linear-gradient(90deg,#b9884f,#ffd9a0);border-radius:6px}
+.hubranknext{text-align:center;color:#8a7a66;font-size:12px}
+.hubchips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0 4px}
+.ring{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0 4px}
+.ringbtn{position:relative;background:#1c1a24;border:1px solid #2c2838;border-radius:18px;padding:14px 4px 10px;text-align:center;cursor:pointer}
+.ringbtn:active{transform:scale(.96)}
+.ringbtn .ic{font-size:24px}
+.ringbtn .lb{font-size:10.5px;color:#b9b2c9;margin-top:5px}
+.ringbtn .bdg{position:absolute;top:-6px;right:-2px;background:#e5484d;color:#fff;font-size:10px;font-weight:700;border-radius:9px;padding:2px 6px}
+.bigmine{display:block;width:100%;padding:18px;border:none;border-radius:18px;background:#f4f4f8;color:#101014;font-size:19px;font-weight:800;cursor:pointer;margin:16px 0 8px}
+.qcard{background:#1a1822;border:1px solid #2a2736;border-radius:16px;padding:14px;margin-top:12px}
+/* === PROFILE v5 === */
+.profcard{background:#16141d;border:1px solid #262331;border-radius:18px;padding:16px;margin-bottom:12px}
+.profrow{display:flex;gap:14px;align-items:center}
+.pava{width:84px;height:84px;border-radius:50%;object-fit:cover;border:3px solid #c6ff00}
+.pinfo{flex:1;min-width:0}
+.pname{font-size:19px;font-weight:800}
+.tbadge{display:inline-block;background:#4c1d95;color:#e9d5ff;font-size:11px;font-weight:700;border-radius:9px;padding:3px 8px;vertical-align:middle}
+.pchips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.pxp{width:160px;height:6px;background:#262031;border-radius:5px;overflow:hidden}
+.pxp i{display:block;height:100%;background:linear-gradient(90deg,#a3e635,#c6ff00)}
+.preg{color:#8a7a8f;font-size:12px;margin-top:4px}
 </style></head><body>
 <div class="header"><span class="htitle">⛏️ Аниме-шахты</span><div class="chips"><span class="chip bal" id="balchip">💰 <span id="bal">0</span></span><span class="chip">🏅 <span id="lvl">1</span></span><span class="chip">⚡ <span id="chg">0/10</span></span></div></div>
 <div class="xpwrap"><div class="xpbar" id="xpbar"></div></div>
@@ -3051,7 +3080,7 @@ function tone(f,d,t,v,dl){try{if(!AC)AC=new(window.AudioContext||window.webkitAu
 const SND={click:()=>tone(520,.07,'sine',.06),coin:()=>{tone(900,.09,'square',.07);tone(1350,.12,'square',.07,.07)},win:()=>{tone(523,.16,'sine',.1);tone(659,.16,'sine',.1,.1);tone(784,.24,'sine',.12,.2)},lose:()=>tone(150,.35,'sawtooth',.12),jackpot:()=>{[523,659,784,1046,1318,1568].forEach((f,i)=>tone(f,.3,'triangle',.14,i*.1))}};
 function draw(){
  if(!S)return;
- document.getElementById('bal').textContent=S.balance;
+ document.getElementById('bal').textContent=kFmt(S.balance);
  document.getElementById('lvl').textContent=S.level;
  if(document.getElementById('chg'))document.getElementById('chg').textContent=S.charges+'/'+S.charges_max;
  if(document.getElementById('xpbar'))document.getElementById('xpbar').style.width=Math.min(100,Math.round(S.xp/S.xp_needed*100))+'%';
@@ -3132,6 +3161,8 @@ document.addEventListener('click',function(e){
  let tb=t.closest('[data-tab]');if(tb){cur=tb.dataset.tab;SND.click();draw();return}
 });
 const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
+function kFmt(n){n=Math.round(n);return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"K":""+n}
+function rankOf(l){const R=[[1,"Новичок"],[5,"Старатель"],[10,"Шахтёр"],[20,"Мастер-старатель"],[30,"Бригадир"],[45,"Капитан рудника"],[60,"Владыка руды"],[80,"Гномий король"],[100,"Легенда шахт"]];let a=R[0][1],nx=null;for(const[r,n]of R){if(l>=r)a=n;else{nx=n;break}}return{name:a,next:nx}}
 const PAGES={
 chars(){
  let h='<div class="card"><h3>🧙 Мои герои</h3><p class="tag">Суммарный бонус: <b class="ok">+'+S.char_bonus+'%</b> к добыче</p><p class="tag">🧱 Обычные: '+((S.mats&&S.mats.mat_common)||0)+' • 🌀 Редкие: '+((S.mats&&S.mats.mat_rare)||0)+'</p></div>';
@@ -3141,15 +3172,29 @@ chars(){
  return h
 },
 home(){
- let h='';
- if(S.location_img)h+='<div class="hero"><img class="mine-img" src="'+S.location_img+'" onerror="this.remove()"></div>';
- h+='<div class="card"><div class="loc-line"><b>'+esc(S.location)+'</b><span class="tag">⛏ '+esc(S.pickaxe)+'</span></div><span class="tag">'+(S.mine_ready?'⛏ Шахта готова ✅':'🧱 В поисках новой шахты… '+S.mine_wait+' сек.')+'</span>';
- h+='<button class="btn g big" data-act="mine">⛏ Копать</button>';
- h+='<div class="grid2"><button class="btn b" data-act="sell">💰 Продать ('+S.bag_value+')</button><button class="btn b" data-act="bonus">🎁 Бонус ('+esc(S.bonus_left)+')</button><button class="btn b" data-act="case">📦 Открыть кейс</button></div></div>';
- h+='<div class="card"><h3>🎲 Рулетка</h3><pre id="wheel">'+esc(S.roulette_info)+'</pre>';
- if(S.roulette_open){h+='<input id="bet" type="number" placeholder="Ставка '+S.roulette_min+'–'+S.roulette_max+'"><button class="btn r" onclick="doSpin()">🎲 Крутить</button>'}else{h+='<p class="tag">🔒 Откроется с '+S.roulette_min_level+' уровня</p>'}
- h+='</div><div class="card"><h3>🎟 Промокод</h3><input id="promo" placeholder="Промокод"><button class="btn b" onclick="doPromo()">Активировать</button></div>';
- h+='<div class="card"><h3>💸 Перевод монет</h3><input id="tr_id" type="number" placeholder="ID игрока"><input id="tr_amt" type="number" placeholder="Сумма"><button class="btn b" onclick="doTransfer()">Перевести</button></div>';
+ let h='<div class="hubbg"></div><div class="hubwrap">';
+ const rk=rankOf(S.level);
+ h+=`<div class="hubemblem">`+(S.mine_ready?"⛏":"🧱")+`</div>`;
+ h+=`<div class="hubrank">`+rk.name+`</div>`;
+ h+=`<div class="hubrankxp"><i style="width:`+Math.min(100,S.xp_needed?Math.round(S.xp/S.xp_needed*100):0)+`%"></i></div>`;
+ h+=`<div class="hubranknext">`+(rk.next?("до звания «"+rk.next+"»: "+kFmt(Math.max(0,S.xp_needed-S.xp))+" опыта"):"высшее звание!")+"</div>";
+ h+=`<div class="hubchips"><span class="tag">📍 `+esc(S.location)+`</span><span class="tag">⛏ `+esc(S.pickaxe)+`</span><span class="tag">🎒 `+kFmt(S.bag_value)+`</span></div>`;
+ h+=`<div class="ring">`
+  +`<div class="ringbtn" data-tab="quests"><div class="ic">🎯</div><div class="lb">Задания</div></div>`
+  +`<div class="ringbtn" data-tab="top"><div class="ic">🏆</div><div class="lb">Топ</div></div>`
+  +`<div class="ringbtn" data-act="bonus"><div class="ic">🎁</div><div class="lb">Бонус</div>`+(S.bonus_ready?`<div class="bdg">!</div>`:"")+`</div>`
+  +`<div class="ringbtn" data-act="case"><div class="ic">📦</div><div class="lb">Кейс</div>`+(S.case_ready?`<div class="bdg">!</div>`:"")+`</div>`
+  +`<div class="ringbtn" data-tab="bank"><div class="ic">🏦</div><div class="lb">Банк</div></div>`
+  +`<div class="ringbtn" data-tab="tower"><div class="ic">🗼</div><div class="lb">Башня</div></div>`
+  +`<div class="ringbtn" data-tab="pot"><div class="ic">🧪</div><div class="lb">Зелья</div></div>`
+  +`<div class="ringbtn" data-tab="auto"><div class="ic">🤖</div><div class="lb">Авто</div></div>`
+  +"</div>";
+ h+=`<button class="bigmine" data-act="mine">`+(S.mine_ready?"⛏ КОПАТЬ":("🧱 В ПОИСКАХ НОВОЙ ШАХТЫ"+(S.mine_wait?" — "+S.mine_wait+" СЕК.":"")))+"</button>";
+ h+=`<div class="grid2"><button class="btn b" data-act="sell">💰 Продать (`+kFmt(S.bag_value)+`)</button><button class="btn b" data-tab="quests">🎯 Задания</button></div>`;
+ h+=`<div class="qcard"><h3>🎯 Задания дня</h3><p class="tag">Выполняй цели — забирай награду. Прогресс и призы внутри.</p><button class="btn b" data-tab="quests">Открыть задания</button></div>`;
+ h+=`<div class="card"><h3>🎲 Рулетка</h3>`;
+ if(S.roulette_open){h+=`<input id="bet" type="number" placeholder="Ставка `+S.roulette_min+`–`+S.roulette_max+`"><button class="btn r" onclick="doSpin()">🎲 Крутить</button>`}else{h+=`<p class="tag">🔒 Откроется с `+S.roulette_min_level+` уровня</p>`}
+ h+=`</div>`;
  return h
 },
 bag(){
@@ -3227,11 +3272,18 @@ top(){
  return h+h2+'</div>'
 },
 me(){
- let h='<div class="card" style="text-align:center">';
- if(S.avatar)h+='<img class="avatar" src="'+S.avatar+'" onerror="this.remove()">';
- h+='<h3>👤 '+esc(S.username)+'</h3><pre>'+esc(S.profile)+'</pre>';
- if(S.pickaxe_img)h+='<div class="pickrow"><img class="pickimg" src="'+S.pickaxe_img+'" onerror="this.remove()"><span class="tag">⛏ Твоя кирка: '+esc(S.pickaxe)+'</span></div>';
- return h+'</div>'
+ let h='<div class="profcard"><div class="profrow">';
+ if(S.avatar)h+='<img class="pava" src="'+S.avatar+'" onerror="this.remove()">';
+ h+='<div class="pinfo"><div class="pname">'+esc(S.username)+(S.title?' <span class="tbadge">'+esc(S.title)+'</span>':'')+'</div>';
+ h+='<div class="pchips"><span class="tag">💰 '+kFmt(S.balance)+'</span><span class="tag">⚡ '+(S.charges||0)+'/10</span><span class="tag">🏅 ур. '+S.level+'</span></div>';
+ h+='<div class="pxp"><i style="width:'+Math.min(100,S.xp_needed?Math.round(S.xp/S.xp_needed*100):0)+'%"></i></div>';
+ if(S.reg_at)h+='<div class="preg">📅 В игре с '+esc(S.reg_at)+'</div>';
+ h+='</div></div><pre>'+esc(S.profile||"")+'</pre>';
+ if(S.pickaxe_img)h+='<div class="pickrow"><img class="pickimg" src="'+S.pickaxe_img+'" onerror="this.remove()"><span class="tag">⛏ '+esc(S.pickaxe)+'</span></div>';
+ h+='</div>';
+ h+='<div class="card"><h3>🎟 Промокод</h3><input id="promo" placeholder="Промокод"><button class="btn b" onclick="doPromo()">Активировать</button></div>';
+ h+='<div class="card"><h3>💸 Перевод монет</h3><input id="tr_id" type="number" placeholder="ID игрока"><input id="tr_amt" type="number" placeholder="Сумма"><button class="btn b" onclick="doTransfer()">Перевести</button></div>';
+ return h
 },
 bank(){
  let h='<div class="card"><h3>🏦 Банк</h3>';
@@ -3414,12 +3466,27 @@ def state_payload(user):
     charges, chg_secs = mine_charges_sync(user["user_id"])
     bu = user.get("mine_block_until")
     mine_blocked_left = int(max(0, (datetime.fromisoformat(bu) - datetime.now()).total_seconds())) if bu else 0
+    _ttl = ""
+    try:
+        _owned, _act = _titles_row(uid)
+        if _act in _owned:
+            _ttl = TITLES[_act][0]
+    except Exception:
+        _ttl = ""
+    if not user.get("reg_at"):
+        _now = datetime.now().strftime("%d.%m.%Y")
+        try:
+            update_user(uid, reg_at=_now)
+        except Exception:
+            pass
+        user["reg_at"] = _now
     payload = {
         "ok": True,
         "charges": charges,
         "charges_max": MINE_MAX_CHARGES,
         "charges_next_min": max(1, (chg_secs + 59) // 60) if charges < MINE_MAX_CHARGES else 0,
         "username": user.get("username", ""),
+        "title": _ttl, "reg_at": user.get("reg_at") or "",
         "balance": user["balance"], "xp": user["xp"],
         "xp_needed": xp_needed_for_next_level(user["level"]), "level": user["level"],
         "pickaxe": pick["name"], "pickaxe_img": img_url("pick_" + pick["key"] + ".jpg"),
