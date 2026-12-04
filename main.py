@@ -607,6 +607,20 @@ def update_user(user_id, **kwargs):
         conn.commit()
         conn.close()
 
+def eco_mult(user):
+    """Множитель наград: (1 + уровень*0.15) * множитель локации."""
+    try:
+        lvl = int(user.get("level", 1) or 1)
+    except Exception:
+        lvl = 1
+    try:
+        loc = LOCATION_BY_KEY.get(user.get("current_location") or "mine_1")
+        m = float(loc.get("mult", 1.0)) if loc else 1.0
+    except Exception:
+        m = 1.0
+    return (1 + lvl * 0.15) * m
+
+
 def get_discount(user_id):
     conn = get_conn()
     cur = conn.cursor()
@@ -1026,6 +1040,11 @@ def add_xp_and_level_up(user_id, user, gained_xp):
         new_level += 1
         levelups += 1
     update_user(user_id, xp=new_xp, level=new_level)
+    if levelups:
+        try:
+            crystals_add(user_id, 2 * levelups)
+        except Exception:
+            pass
     return new_level, levelups
 
 def grant_admin(user_id: int):
@@ -1291,10 +1310,11 @@ async def bonus_action(message: Message):
         hours, minutes = hours_until_bonus(user)
         await message.answer(f"Бонус будет доступен через {hours} ч. {minutes} мин.")
         return
-    bonus = get_setting("bonus_amount", BONUS_AMOUNT)
+    bonus = int(get_setting("bonus_amount", BONUS_AMOUNT) * eco_mult(user))
+    crystals_add(user_id, 1)
     update_user(user_id, balance=user["balance"] + bonus, last_bonus_at=datetime.now().isoformat())
     text = (
-        f"🎁 Ты получил бонус: {bonus} монет!\n"
+        f"🎁 Ты получил бонус: {bonus} монет!\n💎 +1 кристалл за бонус!\n"
         f"Следующий — через {get_setting('bonus_hours', BONUS_COOLDOWN_HOURS)} часов."
     )
     if not await try_send_img(message, "bonus.jpg", text, reply_markup=main_keyboard()):
@@ -2664,7 +2684,7 @@ def quests_text(user_id):
         lines.append(f"{QUEST_TITLES[k]} — {cnt}/{goal} {'✅' if cnt >= goal else '⬜'}")
         if cnt < goal:
             all_done = False
-    lines.append(f"\n🎁 Награда за все задания: {QUEST_REWARD} монет")
+    lines.append(f"\n🎁 Награда за все задания: {int(QUEST_REWARD * eco_mult(get_user(user_id)))} монет")
     if all_done and not user.get("q_claimed"):
         lines.append("Жми «🎁 Забрать награду»!")
     elif all_done:
@@ -2679,8 +2699,10 @@ def claim_quests(user_id):
         return None, "Задания ещё не все выполнены — копай, продавай и крути рулетку!"
     if user.get("q_claimed"):
         return None, "Награда за сегодня уже получена ✅"
-    update_user(user_id, balance=user["balance"] + QUEST_REWARD, q_claimed=1)
-    return QUEST_REWARD, f"🎉 Все задания выполнены! Награда: +{QUEST_REWARD} монет!"
+    q_reward = int(QUEST_REWARD * eco_mult(get_user(user_id)))
+    crystals_add(user_id, 1)
+    update_user(user_id, balance=user["balance"] + q_reward, q_claimed=1)
+    return q_reward, f"🎉 Все задания выполнены! Награда: +{q_reward} монет!\n💎 +1 кристалл за все задания!"
 
 # --- Ядро кейса (бот + панель) ---
 def perform_case(user_id):
@@ -2701,9 +2723,10 @@ def perform_case(user_id):
             break
     user = get_user(user_id)
     if reward["type"] == "money":
-        new_balance = user["balance"] + reward["value"]
+        scaled = int(reward["value"] * eco_mult(user))
+        new_balance = user["balance"] + scaled
         update_user(user_id, balance=new_balance)
-        result = f"📦 Из кейса выпало: {reward['name']}!\n💰 Баланс: {new_balance} монет"
+        result = f"📦 Из кейса выпало: {scaled if reward['type'] == 'money' else reward['name']}!\n💰 Баланс: {new_balance} монет"
     elif reward["type"] == "xp":
         new_level, levelups = add_xp_and_level_up(user_id, user, reward["value"])
         result = f"📦 Из кейса выпало: {reward['name']}!"
@@ -2744,6 +2767,9 @@ def perform_case(user_id):
             f"Действует до: {until.strftime('%d.%m.%Y %H:%M')}\n"
             f"Успей купить кирку в «🛒 Магазине»!"
         )
+    if random.random() < 0.12:
+        crystals_add(user_id, 1)
+        result += "\n💎 +1 кристалл из кейса!"
     result += f"\n\n⏰ Следующий кейс — через {get_setting('case_hours', CASE_COOLDOWN_HOURS)} ч."
     return reward, result
 
@@ -2788,7 +2814,7 @@ def perform_bonus_core(user_id):
     if not can_bonus(user):
         hours, minutes = hours_until_bonus(user)
         return None, f"Бонус через {hours} ч {minutes} мин"
-    amount = random.randint(3000, 8000)
+    amount = int(random.randint(3000, 8000) * eco_mult(user))
     upd = {"balance": user["balance"] + amount, "last_bonus_at": datetime.now().isoformat()}
     extra = ""
     if random.random() < 0.10:
@@ -2811,8 +2837,9 @@ def perform_bonus_core(user_id):
             conn.execute("UPDATE users SET time_skips = COALESCE(time_skips, 0) + 1 WHERE user_id = ?", (user_id,))
             conn.commit()
             conn.close()
+    crystals_add(user_id, 1)
     update_user(user_id, **upd)
-    return amount, (f"🎁 Бонус +{amount} монет! Возвращайся через "
+    return amount, (f"🎁 Бонус +{amount} монет!\n💎 +1 кристалл за бонус! Возвращайся через "
                     f"{get_setting('bonus_hours', BONUS_COOLDOWN_HOURS)} ч.{extra}{char_line}{skip_line}")
 
 
@@ -2965,9 +2992,11 @@ table{width:100%;border-collapse:collapse}th,td{padding:6px 4px;text-align:left;
 .ok{color:#c6ff00}.no{color:#ff6b6b}.tag{color:#8b8b95;font-size:12px}
 #toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#24242a;color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:90%;text-align:center;font-size:14px;animation:toastin .25s ease}
 @keyframes toastin{from{opacity:0;transform:translateX(-50%) translateY(-8px)}to{opacity:1;transform:translateX(-50%)}}
-nav{position:fixed;bottom:0;left:0;right:0;background:rgba(22,22,24,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;padding:6px 2px;z-index:10}
-.tab{flex:1;text-align:center;color:#888;font-size:10px;cursor:pointer;padding:6px 0;transition:color .2s}
-.tab .i{font-size:18px;display:block}.tab.active{color:#c6ff00}
+nav{position:fixed;bottom:0;left:0;right:0;background:rgba(22,22,24,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;overflow-x:auto;overflow-y:hidden;padding:6px 4px;z-index:10;scrollbar-width:none;-ms-overflow-style:none;scroll-snap-type:x proximity}
+nav::-webkit-scrollbar{display:none}
+.tab{flex:none;width:58px;text-align:center;color:#888;font-size:10px;cursor:pointer;padding:6px 0;transition:color .2s;scroll-snap-align:center;border-radius:10px}
+.tab .i{font-size:18px;display:block}
+.tab.active{color:#c6ff00;background:rgba(198,255,0,.10)}
 .page{display:none}.page.visible{display:block}
 .fly{position:fixed;font-weight:800;color:#c6ff00;font-size:18px;pointer-events:none;z-index:60;animation:flyup 1s ease forwards}
 @keyframes flyup{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-60px)}}
@@ -3048,7 +3077,13 @@ input{padding:9px;margin-top:5px;font-size:14px}
 .pxp{width:160px;height:6px;background:#262031;border-radius:5px;overflow:hidden}
 .pxp i{display:block;height:100%;background:linear-gradient(90deg,#a3e635,#c6ff00)}
 .preg{color:#8a7a8f;font-size:12px;margin-top:4px}
+.lvlromb{width:54px;height:54px;flex:0 0 54px;margin-left:auto;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;border-radius:10px;transform:rotate(45deg);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;box-shadow:0 2px 8px rgba(109,40,217,.4)}.lvlromb span{transform:rotate(-45deg)}.pgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.pgi{background:#1c1520;border:1px solid #2f2533;border-radius:10px;padding:10px 6px;text-align:center;cursor:pointer}.pgi .ic{font-size:20px}.pgi .lb{color:#8a7a8f;font-size:12px;margin-top:2px}
+.discb{border:1px solid rgba(212,175,55,.55);background:linear-gradient(160deg,rgba(212,175,55,.10),rgba(0,0,0,.25));border-radius:14px;padding:10px 12px;margin:10px 0}
+.discb .dt{color:#d4af37;font-weight:700;font-size:13px}
+.discb .ds{color:#9a8fa5;font-size:12px;margin-top:3px}
+#splash{position:fixed;inset:0;background:#000;z-index:999;display:flex;align-items:center;justify-content:center;font-size:64px;transition:opacity .5s;pointer-events:none}
 </style></head><body>
+<div id="splash">⛏️</div>
 <div class="header"><span class="htitle">⛏️ Аниме-шахты</span><div class="chips"><span class="chip bal" id="balchip">💰 <span id="bal">0</span></span><span class="chip">🏅 <span id="lvl">1</span></span><span class="chip">⚡ <span id="chg">0/10</span></span></div></div>
 <div class="xpwrap"><div class="xpbar" id="xpbar"></div></div>
 <div id="toast"></div>
@@ -3079,12 +3114,12 @@ let AC=null;
 function tone(f,d,t,v,dl){try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain(),now=AC.currentTime+(dl||0);o.type=t||'sine';o.frequency.value=f;g.gain.setValueAtTime(v||.12,now);g.gain.exponentialRampToValueAtTime(.0001,now+d);o.connect(g);g.connect(AC.destination);o.start(now);o.stop(now+d)}catch(e){}}
 const SND={click:()=>tone(520,.07,'sine',.06),coin:()=>{tone(900,.09,'square',.07);tone(1350,.12,'square',.07,.07)},win:()=>{tone(523,.16,'sine',.1);tone(659,.16,'sine',.1,.1);tone(784,.24,'sine',.12,.2)},lose:()=>tone(150,.35,'sawtooth',.12),jackpot:()=>{[523,659,784,1046,1318,1568].forEach((f,i)=>tone(f,.3,'triangle',.14,i*.1))}};
 function draw(){
- if(!S)return;
+ if(!S)return;var sp=document.getElementById('splash');if(sp)sp.style.display='none';
  document.getElementById('bal').textContent=kFmt(S.balance);
  document.getElementById('lvl').textContent=S.level;
  if(document.getElementById('chg'))document.getElementById('chg').textContent=S.charges+'/'+S.charges_max;
  if(document.getElementById('xpbar'))document.getElementById('xpbar').style.width=Math.min(100,Math.round(S.xp/S.xp_needed*100))+'%';
- document.getElementById('nav').innerHTML=TABS.map(t=>'<div class="tab '+(t[0]===cur?'active':'')+'" data-tab="'+t[0]+'"><span class="i">'+t[1]+'</span>'+t[2]+'</div>').join('');
+ document.getElementById('nav').innerHTML=TABS.map(t=>'<div class="tab '+(t[0]===cur?'active':'')+'" data-tab="'+t[0]+'"><span class="i">'+t[1]+'</span>'+t[2]+'</div>').join('');var at=document.querySelector('#nav .tab.active');if(at)at.scrollIntoView({inline:'center',block:'nearest'});
  document.getElementById('content').innerHTML='<div class="page visible">'+(PAGES[cur]||function(){return ''})()+'</div>';
 }
 function go(t){cur=t;draw()}
@@ -3103,9 +3138,9 @@ function openModal(kind,idx){
  let h='<div class="mbox"><h3>'+esc(it.name)+'</h3>';
  if(it.img)h+='<img class="mbig" src="'+it.img+'" onerror="this.remove()">';
  if(kind==='pick'){
-  h+='<p>Сила: <b>'+it.power+'</b> • Требуется уровень: <b>'+it.level+'</b></p><p class="sum">Цена: '+it.price+' монет</p>';
+  h+='<p>Сила: <b>'+it.power+'</b> • Требуется уровень: <b>'+it.level+'</b></p><p class="sum">Цена: '+discPrice(it.price)+' монет</p>';
   if(it.owned)h+='<p class="ok">✅ Уже в руках</p>';
-  else if(it.next&&S.level>=it.level)h+='<button class="btn g" data-buy="'+it.key+'">Купить за '+it.price+'</button>';
+  else if(it.next&&S.level>=it.level)h+='<button class="btn g" data-buy="'+it.key+'">Купить за '+discNum(it.price)+'</button>';
   else if(it.next)h+='<p class="no">🔒 Нужен уровень '+it.level+'</p>';
   else h+='<p class="tag">Сначала купи предыдущую кирку</p>';
  }
@@ -3154,13 +3189,38 @@ document.addEventListener('click',function(e){
  const t=e.target;
  let st=t.closest('[data-star]');if(st){SND.click();act('stars',{upgrade:st.dataset.star});return}
  let c=t.closest('[data-act]');if(c){SND.click();act(c.dataset.act);return}
+ let cb=t.closest('[data-cbuy]');if(cb){SND.click();act('crystals',{buy:cb.dataset.cbuy});return}
  let b=t.closest('[data-buy]');if(b){SND.click();act('buy',{key:b.dataset.buy});closeModal();return}
  let l=t.closest('[data-loc]');if(l){SND.click();act('location',{key:l.dataset.loc});closeModal();return}
  let m=t.closest('[data-modal]');if(m){openModal(m.dataset.modal,+m.dataset.idx);return}
  if(t.closest('[data-close]')){closeModal();return}
- let tb=t.closest('[data-tab]');if(tb){cur=tb.dataset.tab;SND.click();draw();return}
+ let tb=t.closest('[data-tab]');if(tb){cur=tb.dataset.tab;SND.click();draw();if(cur==='ach')loadAch();return}
 });
-const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["me","👤","Профиль"]];
+function buySkip(n){act('skipbuy',{n:n})}
+function skipsCard(){const n=S?S.time_skips||0:0;const p=S&&S.skip_prices||{};const f=v=>v?kFmt(v):'…';
+ let h='<div class="card"><h3>⏩ Скипы времени</h3><p class="tag">В наличии: '+n+' шт. Мгновенно завершает экспедицию или заряжает автосборщик.</p>';
+ h+='<div class="grid2"><button class="btn b" onclick="buySkip(1)">🛒 ×1 — '+f(p["1"])+'</button><button class="btn b" onclick="buySkip(10)">🛒 ×10 (−10%) — '+f(p["10"])+'</button></div>';
+ h+='<button class="btn g" style="margin-top:8px" onclick="buySkip(100)">🛒 ×100 (−20%) — '+f(p["100"])+'</button></div>';
+ return h}
+function achBadge(t){return t<=600?'⚪':t<=850?'🔵':t<=970?'🟣':'🌟'}
+function achRender(d){const el=document.getElementById('achbox');if(!el)return;
+ if(!d||!d.ok||!d.cats){el.innerHTML='<p class="tag">Не удалось загрузить достижения</p>';return}
+ let h='<div class="card"><h3>🏆 Достижения</h3><p class="tag">'+(d.summary||'')+'</p>';
+ const ready=d.cats.filter(c=>c.unlocked>c.claimed).length;
+ if(ready)h+='<button class="btn g" onclick="actAchClaim()">✅ Забрать всё ('+ready+')</button>';
+ else h+='<button class="btn b" onclick="loadAch()">🔄 Обновить</button>';
+ h+='<div class="grid2" style="margin-top:8px">';
+ d.cats.forEach(c=>{h+='<div class="item"><b>'+achBadge(c.unlocked)+' '+c.name+'</b><p class="tag">'+c.unlocked+' / 1000 · забрано '+c.claimed+'</p><div class="pxp"><i style="width:'+Math.min(100,Math.round(c.unlocked/1000*100))+'%"></i></div></div>'});
+ h+='</div></div>';el.innerHTML=h}
+function loadAch(){api('ach').then(r=>achRender(r)).catch(()=>{const el=document.getElementById('achbox');if(el)el.innerHTML='<p class="tag">Ошибка сети</p>'})}
+function actAchClaim(){api('ach_claim').then(r=>{toast(r.message||'Готово');loadAch()}).catch(()=>{})}
+function pgridHtml(){const secs=[["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["top","🏆","Топ"]];
+ return secs.map(s=>'<div class="pgi" data-tab="'+s[0]+'"><div class="ic">'+s[1]+'</div><div class="lb">'+s[2]+'</div></div>').join('')}
+function discPrice(p){p=+p||0;var d=S.disc||0;return d>0?Math.ceil(p*(100-d)/100):p}
+function discNum(p){p=+p||0;return Math.ceil(p*(100-(S.disc||0))/100)}
+function discCard(){var d=S.disc||0,j=S.jack||0;if(!d&&!j)return '';var h='<div class="discb">';if(j)h+='<div class="dt">💥 Джекпот! Скидка '+j+'% на следующую покупку</div>';if(d)h+='<div class="dt">🏷️ Скидка магазина: '+d+'%</div>';h+='<div class="ds">Скидка растёт с каждой покупкой — до 15%</div></div>';return h}
+function crystalsCard(){var c=S.cshop||[];if(!c.length)return '';var h='<div class="card"><h3>💎 Кристальный магазин</h3>';c.forEach(function(k){h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><b>'+k.name+'</b><small style="display:block;color:#8a7a8f">'+k.price+' 💎</small></div><button class="btn g" data-cbuy="'+k.key+'">Купить</button></div>'});return h+'</div>'}
+const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["ach","🎖","Достижения"],["me","👤","Профиль"]];
 function kFmt(n){n=Math.round(n);return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"K":""+n}
 function rankOf(l){const R=[[1,"Новичок"],[5,"Старатель"],[10,"Шахтёр"],[20,"Мастер-старатель"],[30,"Бригадир"],[45,"Капитан рудника"],[60,"Владыка руды"],[80,"Гномий король"],[100,"Легенда шахт"]];let a=R[0][1],nx=null;for(const[r,n]of R){if(l>=r)a=n;else{nx=n;break}}return{name:a,next:nx}}
 const PAGES={
@@ -3221,10 +3281,10 @@ mines(){
  return h+'</div>'
 },
 shop(){
- let h='<div class="card"><h3>⛏️ Кирки — тапни, чтобы увидеть фото и силу</h3>';
+ let h=skipsCard();h+=discCard();h+=crystalsCard();h+='<div class="card"><h3>⛏️ Кирки — тапни, чтобы увидеть фото и силу</h3>';
  S.shop.forEach((p,i)=>{
   h+='<div class="item" data-modal="pick" data-idx="'+i+'">'+(p.img?'<img src="'+p.img+'" onerror="this.remove()">':'<div class="ph">⛏️</div>');
-  h+='<div class="nm"><b>'+esc(p.name)+'</b><small>Сила '+p.power+' • ур. '+p.level+' • '+p.price+' монет</small></div>';
+  h+='<div class="nm"><b>'+esc(p.name)+'</b><small>Сила '+p.power+' • ур. '+p.level+' • '+discPrice(p.price)+' монет</small></div>';
   h+=p.owned?'<span class="ok">есть</span>':(p.next?'<span class="tag">доступна</span>':'<span class="no">🔒</span>');
   h+='</div>';
  });
@@ -3271,16 +3331,19 @@ top(){
   h2+='<div class="toprow">'+(r[2]?'<img class="tav" src="'+r[2]+'" onerror="this.remove()">':'<span class="tav tavph">'+md+'</span>')+'<span class="tnm">'+esc(r[0])+'</span><span class="tval">ур. '+r[1]+'</span></div>'});
  return h+h2+'</div>'
 },
+ach(){return '<div id="achbox"><p class="tag">Загрузка…</p></div>'},
 me(){
  let h='<div class="profcard"><div class="profrow">';
  if(S.avatar)h+='<img class="pava" src="'+S.avatar+'" onerror="this.remove()">';
  h+='<div class="pinfo"><div class="pname">'+esc(S.username)+(S.title?' <span class="tbadge">'+esc(S.title)+'</span>':'')+'</div>';
- h+='<div class="pchips"><span class="tag">💰 '+kFmt(S.balance)+'</span><span class="tag">⚡ '+(S.charges||0)+'/10</span><span class="tag">🏅 ур. '+S.level+'</span></div>';
+ h+='<div class="pchips"><span class="tag">💰 '+kFmt(S.balance)+'</span><span class="tag">💎 '+kFmt(S.crystals||0)+'</span><span class="tag">⚡ '+(S.charges||0)+'/10</span><span class="tag">🏅 ур. '+S.level+'</span></div>';
  h+='<div class="pxp"><i style="width:'+Math.min(100,S.xp_needed?Math.round(S.xp/S.xp_needed*100):0)+'%"></i></div>';
+ if(S.xp_needed)h+='<div class="preg">✨ Ещё '+kFmt(Math.max(0,S.xp_needed-(S.xp||0)))+' опыта до ур.</div>';
  if(S.reg_at)h+='<div class="preg">📅 В игре с '+esc(S.reg_at)+'</div>';
- h+='</div></div><pre>'+esc(S.profile||"")+'</pre>';
+ h+='</div><div class="lvlromb"><span>'+S.level+'</span></div></div><pre>'+esc(S.profile||"")+'</pre>';
  if(S.pickaxe_img)h+='<div class="pickrow"><img class="pickimg" src="'+S.pickaxe_img+'" onerror="this.remove()"><span class="tag">⛏ '+esc(S.pickaxe)+'</span></div>';
  h+='</div>';
+ h+='<div class="card"><h3>🎮 Разделы</h3><div class="pgrid">'+pgridHtml()+'</div></div>';
  h+='<div class="card"><h3>🎟 Промокод</h3><input id="promo" placeholder="Промокод"><button class="btn b" onclick="doPromo()">Активировать</button></div>';
  h+='<div class="card"><h3>💸 Перевод монет</h3><input id="tr_id" type="number" placeholder="ID игрока"><input id="tr_amt" type="number" placeholder="Сумма"><button class="btn b" onclick="doTransfer()">Перевести</button></div>';
  return h
@@ -3300,7 +3363,7 @@ bank(){
 pot(){
  let h='<div class="card"><h3>🧪 Зелья</h3><p class="tag">Активные: '+(Object.keys(S.potions_active).length?Object.entries(S.potions_active).map(e=>e[0]+' ×'+e[1]).join(', '):'нет')+'</p></div><div class="card">';
  S.potions.forEach((p,i)=>{
-  h+='<div class="item"><div class="ph">🧪</div><div class="nm"><b>'+(p.type==='coins'?'💰 Монеты':p.type==='xp'?'📈 Опыт':p.type==='ore'?'⛏ Руда':'🍀 Удача')+' ×'+p.mult+'</b><small>'+p.minutes+' мин • '+p.price+' монет</small></div><button class="btn g" style="width:auto;padding:8px 12px;margin:0" onclick="doPot('+i+')">Купить</button></div>';
+  h+='<div class="item"><div class="ph">🧪</div><div class="nm"><b>'+(p.type==='coins'?'💰 Монеты':p.type==='xp'?'📈 Опыт':p.type==='ore'?'⛏ Руда':'🍀 Удача')+' ×'+p.mult+'</b><small>'+p.minutes+' мин • '+discPrice(p.price)+' монет</small></div><button class="btn g" style="width:auto;padding:8px 12px;margin:0" onclick="doPot('+i+')">Купить</button></div>';
  });
  return h+'</div>'
 },
@@ -3312,7 +3375,7 @@ exp(){
   h+='<p class="tag">⚔️ Сила отряда: '+e.power+' ('+e.team+' пер.) • 💰 накоплено: '+e.coins+'</p>';
   h+='<p class="tag">🥵 Усталость: '+e.fatigue+'% • 🍲 Еда: '+e.food+'%'+(e.failed?' • <span class="no">ПРОВАЛ — вернётся 25%</span>':'')+'</p>';
   h+='<button class="btn g" onclick="doExp(\'collect\')">📦 Забрать добычу</button>';
-  h+='<button class="btn b" style="margin-top:8px" onclick="doSkip()">⏩ Скип времени</button>';h+='<button class="btn g" style="margin-top:8px" onclick="doSkipN(10)">⏩ Скипнуть ×10</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:1})">🛒 Купить скип ×1</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:10})">🛒 Купить скип ×10</button>';
+  h+='<button class="btn b" style="margin-top:8px" onclick="doSkip()">⏩ Скип времени</button>';h+='<button class="btn g" style="margin-top:8px" onclick="doSkipN(10)">⏩ Скипнуть ×10</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:1})">🛒 Купить скип ×1</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:10})">🛒 Купить скип ×10</button>';h+='<button class="btn g" style="margin-top:8px" onclick="act(\'skipbuy\',{n:100})">🛒 Купить скип ×100 (−20%)</button>';
  }else{
   h+='<p class="tag">Отправь отряд (нужно 2+ персонажа) — добыча копится даже офлайн. Провал = только 25% добычи!</p>';
   [['easy','🌿 Лёгкая ⚡1'],['medium','⚔️ Средняя ⚡2'],['hard','🌋 Сложная ⚡3']].forEach(t=>{
@@ -3455,7 +3518,7 @@ def state_payload(user):
     user_q = quest_refresh(user)
     quests = {"items": [{"title": QUEST_TITLES[k], "n": min(int(user_q.get(f"q_{k}") or 0), g), "goal": g}
                         for k, g in QUEST_GOALS.items()],
-              "reward": QUEST_REWARD,
+              "reward": int(QUEST_REWARD * eco_mult(user)),
               "can_claim": all(min(int(user_q.get(f"q_{k}") or 0), g) >= g for k, g in QUEST_GOALS.items())
                            and not user_q.get("q_claimed")}
     keys = [p["key"] for p in PICKAXES]
@@ -3510,6 +3573,10 @@ def state_payload(user):
                          "stars": char_stars(uid, k),
                          "img": img_url(CHAR_IMG.get(k, ""))} for k in owned],
         "skips": user.get("time_skips", 0) or 0,
+        "crystals": crystals_get(uid),
+        "disc": get_discount(uid)[0], "jack": get_discount(uid)[2],
+        "cshop": CRYSTAL_SHOP,
+        "skip_prices": {"1": skip_pack_price(1), "10": skip_pack_price(10), "100": skip_pack_price(100)},
         "quests": quests,
         "roulette_open": user["level"] >= ROULETTE_MIN_LEVEL,
         "roulette_min_level": ROULETTE_MIN_LEVEL,
@@ -3562,7 +3629,7 @@ def state_payload(user):
                   "cd": max(0, int(TOWER_CD_SEC - (datetime.now() - datetime.fromisoformat(user["tower_last"])).total_seconds())) if user.get("tower_last") else 0},
         "streak": {"count": int(user.get("streak_count", 0) or 0),
                    "claimed": user.get("streak_last") == datetime.now().strftime("%Y-%m-%d"),
-                   "reward": min(8000, 500 + (int(user.get("streak_count", 0) or 0) + (1 if user.get("streak_last") != datetime.now().strftime("%Y-%m-%d") else 0)) * 250)},
+                   "reward": int(min(8000, 500 + (int(user.get("streak_count", 0) or 0) + (1 if user.get("streak_last") != datetime.now().strftime("%Y-%m-%d") else 0)) * 250) * eco_mult(user))},
         "ach_done": len(_json_col(user, "achievements")),
     }
     conn = get_conn(); cur = conn.cursor()
@@ -3751,31 +3818,55 @@ async def panel_page(request):
     return aio_web.Response(text=PANEL_PAGE, content_type="text/html")
 
 LANDING_HTML = """<!DOCTYPE html><html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Анимешная шахта</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PRIME</title>
 <style>
-*{margin:0;box-sizing:border-box;font-family:'Segoe UI',sans-serif}
-html,body{height:100%}
-body{display:flex;align-items:center;justify-content:center;background:linear-gradient(-45deg,#0d0d0f,#1a1030,#0d2030,#180d24);background-size:400% 400%;animation:grad 12s ease infinite;color:#fff;overflow:hidden}
-@keyframes grad{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
-.box{text-align:center;padding:24px;z-index:2}
-h1{font-size:42px;font-weight:900;margin-bottom:10px;text-shadow:0 0 30px rgba(198,255,0,.4)}
-p{color:#9aa3ad;font-size:16px;max-width:340px;margin:0 auto 24px}
-.btn{display:inline-block;padding:14px 38px;border-radius:14px;background:#c6ff00;color:#111;font-weight:800;font-size:17px;text-decoration:none;box-shadow:0 0 30px rgba(198,255,0,.35);transition:transform .15s}
-.btn:hover{transform:scale(1.05)}
-.gem{position:absolute;font-size:26px;opacity:.75;animation:float 6s ease-in-out infinite}
-@keyframes float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-24px) rotate(14deg)}}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,'Segoe UI',Roboto,sans-serif}
+.wrap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:64px}
+.fig{width:min(78vw,320px);animation:breathe 6s ease-in-out infinite;transform-origin:50% 32%}
+.fig svg{width:100%;height:auto;display:block;filter:drop-shadow(0 0 22px rgba(255,255,255,.18))}
+.logo{margin-top:18px;font-size:clamp(28px,8vw,40px);font-weight:600;letter-spacing:.52em;padding-left:.52em;
+background:linear-gradient(90deg,#7d7d7d,#ffffff 55%,#cfcfcf);-webkit-background-clip:text;background-clip:text;color:transparent;
+animation:glow 3.2s ease-in-out infinite;white-space:nowrap}
+.bar{margin-top:26px;width:230px;height:3px;background:#242424;border-radius:3px;position:relative}
+.bar i{position:absolute;top:0;left:0;height:100%;width:110px;border-radius:3px;
+background:linear-gradient(90deg,rgba(255,255,255,0),#fff);animation:sweep 2.6s ease-in-out infinite}
+.bar i::after{content:'';position:absolute;right:-5px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;
+background:#fff;box-shadow:0 0 12px 4px rgba(255,255,255,.75)}
+.foot{position:fixed;left:0;right:0;bottom:calc(26px + env(safe-area-inset-bottom));color:#6d6d6d;font-size:14px;
+line-height:1.55;text-align:center;padding:0 30px}
+.btn{display:inline-block;margin-top:30px;padding:14px 36px;border:1px solid #3a3a3a;border-radius:999px;color:#eee;
+text-decoration:none;font-size:15px;letter-spacing:.06em;background:#0d0d0d}
+@keyframes breathe{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.028);opacity:1}}
+@keyframes glow{0%,100%{filter:drop-shadow(0 0 6px rgba(255,255,255,.12))}50%{filter:drop-shadow(0 0 18px rgba(255,255,255,.35))}}
+@keyframes sweep{0%,100%{transform:translateX(0)}50%{transform:translateX(120px)}}
 </style></head><body>
-<span class="gem" style="left:8%;top:18%;animation-delay:0s">💎</span>
-<span class="gem" style="left:20%;top:70%;animation-delay:1.2s">🪨</span>
-<span class="gem" style="right:12%;top:24%;animation-delay:.6s">⛏️</span>
-<span class="gem" style="right:22%;top:74%;animation-delay:1.8s">💎</span>
-<span class="gem" style="left:44%;top:10%;animation-delay:2.4s">🟡</span>
-<div class="box">
-<h1>⛏️ Анимешная шахта</h1>
-<p>Копай руду, качай кирки, собирай аниме-персонажей и лови джекпот — всё прямо в Telegram.</p>
+<div class="wrap">
+  <div class="fig"><svg viewBox="0 0 400 540" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs><linearGradient id="lg" x1="200" y1="0" x2="200" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a8a8a8"/><stop offset=".42" stop-color="#ffffff"/><stop offset="1" stop-color="#7f7f7f"/>
+    </linearGradient></defs>
+    <g stroke="url(#lg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M196,64 C238,58 272,88 283,122 C288,140 286,154 283,166 C294,172 299,180 295,189 L309,212 C306,221 299,224 296,226 C304,232 305,238 298,242 C306,248 306,256 296,262 C300,270 296,280 285,286 C277,300 267,308 263,318 C261,334 259,348 257,360 C249,392 233,414 214,428 C196,442 176,470 168,540"/>
+      <path d="M196,64 C158,62 126,88 111,124 C95,164 91,214 95,268 C99,332 95,398 83,470 C79,500 77,522 79,540"/>
+      <path d="M150,112 C130,152 123,212 127,282 C131,352 125,422 111,502"/>
+      <path d="M120,150 C108,196 104,252 107,312 C110,372 106,428 96,488"/>
+      <path d="M232,238 C244,290 246,352 240,422 C236,470 238,510 236,540"/>
+      <path d="M283,122 C270,152 262,182 258,212 C256,232 250,248 240,258"/>
+      <path d="M295,178 C287,174 277,174 269,179"/>
+      <path d="M299,196 C291,190 279,190 273,197 L299,197 M305,194 L299,197"/>
+      <circle cx="285" cy="198" r="4.5"/>
+      <path d="M276,205 C280,208 288,208 292,205"/>
+      <path d="M238,190 C246,196 248,206 242,214 C238,220 232,220 230,216"/>
+      <path d="M204,120 C188,140 178,168 174,200 C170,232 174,262 186,286"/>
+    </g>
+  </svg></div>
+  <div class="logo">PRIME</div>
+  <div class="bar"><i></i></div>
+</div>
+<div class="foot">Копай руду, качай кирки, собирай аниме-персонажей и лови джекпот.<br>Вход — по кнопке из бота.</div>
 {{BOTBTN}}
-</div></body></html>"""
+</body></html>"""
 ADMIN_PAGE_HTML = """<!DOCTYPE html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Админ — Аниме-шахты</title>
@@ -4633,14 +4724,19 @@ async def api_skip(request):
         return aio_web.json_response({"ok": True, "message": msg})
 
 
+def skip_pack_price(n):
+    disc = SKIP_PACK_DISCOUNT.get(n, 0)
+    return int(TIME_SKIP_PRICE * n * (1 - disc))
+
+
 async def api_skipbuy(request):
     data = await request.json()
     user, token = auth_body(request, data)
     if not user:
         return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
     uid = user["user_id"]
-    n = 10 if str(data.get("n")) == "10" else 1
-    price = TIME_SKIP_PRICE * (1 if n == 1 else 9)
+    n = 100 if str(data.get("n")) == "100" else (10 if str(data.get("n")) == "10" else 1)
+    price = skip_pack_price(n)
     discount, base, jackpot = get_discount(uid)
     final_price = price * (100 - discount) // 100
     if user["balance"] < final_price:
@@ -5195,9 +5291,10 @@ def streak_claim(user_id):
         new_cnt = int(user.get("streak_count", 0) or 0) + 1
     else:
         new_cnt = 1
-    reward = min(8000, 500 + new_cnt * 250)
+    reward = int(min(8000, 500 + new_cnt * 250) * eco_mult(get_user(user_id)))
     update_user(user_id, streak_count=new_cnt, streak_last=today, balance=user["balance"] + reward)
-    return True, (f"🔥 Стрик: {new_cnt} дн. подряд!\n💰 Награда: +{reward} монет")
+    crystals_add(user_id, 1)
+    return True, (f"🔥 Стрик: {new_cnt} дн. подряд!\n💰 Награда: +{reward} монет\n💎 +1 кристалл за стрик!")
 
 # --- Клавиатуры и хендлеры эндгейма ---
 def forge_keyboard():
@@ -5535,6 +5632,12 @@ def perform_mine(user_id):
     fresh = achievement_check(user_id)
     for ach in fresh:
         text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
+    if random.random() < 0.003:
+        try:
+            crystals_add(user_id, 1)
+            text += "\n💎 В жиле блеснул кристалл! +1 кристалл!"
+        except Exception:
+            pass
     bump_quest(user_id, "mine")
     return text
 
