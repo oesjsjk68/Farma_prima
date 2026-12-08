@@ -2979,7 +2979,8 @@ body{background:linear-gradient(180deg,#16161d 0%,#0d0d0f 40%,#101016 100%);colo
 .card h3{margin-bottom:8px;font-size:16px}
 .btn{width:100%;padding:12px;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;transition:transform .08s}
 .btn:active{transform:scale(.95)}
-.g{background:linear-gradient(135deg,#c6ff00,#9ee000);color:#111;box-shadow:0 0 18px rgba(198,255,0,.35)}.b{background:#2d6cdf;color:#fff}.r{background:#c0392b;color:#fff}.gr{background:#333;color:#999}
+.g{background:#161a14;color:#9ee000;border:1px solid rgba(158,224,0,.45);box-shadow:none}
+.rb{width:auto;padding:7px 12px;font-size:13px;flex-shrink:0;margin-top:0;border-radius:10px}.b{background:#2d6cdf;color:#fff}.r{background:#c0392b;color:#fff}.gr{background:#333;color:#999}
 input{width:100%;padding:10px;border-radius:8px;border:none;background:#24242a;color:#fff;font-size:15px;margin-top:6px}
 pre{white-space:pre-wrap;font-family:inherit;color:#cfd8dc;font-size:14px}
 table{width:100%;border-collapse:collapse}th,td{padding:6px 4px;text-align:left;border-bottom:1px solid #2a2a2e;font-size:13px}th{color:#999}
@@ -3034,7 +3035,7 @@ body{padding-bottom:84px}
 .card{margin:8px 10px;padding:12px;border-radius:18px;background:#191920;border:1px solid #26262c;box-shadow:0 6px 16px rgba(0,0,0,.35)}
 .card h3{font-size:15px;margin-bottom:6px}
 .btn{padding:13px;border-radius:15px;font-size:15px;margin-top:7px}
-.btn.big{padding:16px;font-size:18px;border-radius:16px;letter-spacing:.2px}
+.btn.big{padding:11px;font-size:14px;border-radius:12px;letter-spacing:.2px}
 html,body{max-width:100vw;overflow-x:hidden}.grid2>*,.ring>*,.pgrid>*{min-width:0}.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px;margin-top:7px}
 .grid2 .btn{margin-top:0}
 .grid2 .btn:nth-child(odd):last-child{grid-column:1/-1}
@@ -3219,7 +3220,7 @@ function pgridHtml(){const secs=[["home","⛏","Добыча"],["bag","🎒","Р
 function discPrice(p){p=+p||0;var d=S.disc||0;return d>0?Math.ceil(p*(100-d)/100):p}
 function discNum(p){p=+p||0;return Math.ceil(p*(100-(S.disc||0))/100)}
 function discCard(){var d=S.disc||0,j=S.jack||0;if(!d&&!j)return '';var h='<div class="discb">';if(j)h+='<div class="dt">💥 Джекпот! Скидка '+j+'% на следующую покупку</div>';if(d)h+='<div class="dt">🏷️ Скидка магазина: '+d+'%</div>';h+='<div class="ds">Скидка растёт с каждой покупкой — до 15%</div></div>';return h}
-function crystalsCard(){var c=S.cshop||[];if(!c.length)return '';var h='<div class="card"><h3>💎 Кристальный магазин</h3>';c.forEach(function(k){h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><b>'+k.name+'</b><small style="display:block;color:#8a7a8f">'+k.price+' 💎</small></div><button class="btn g" data-cbuy="'+k.key+'">Купить</button></div>'});return h+'</div>'}
+function crystalsCard(){var c=S.cshop||[];if(!c.length)return '';var h='<div class="card"><h3>💎 Кристальный магазин</h3>';c.forEach(function(k){h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><b>'+k.name+'</b><small style="display:block;color:#8a7a8f">'+k.price+' 💎</small></div><button class="btn g rb" data-cbuy="'+k.key+'">Купить</button></div>'});return h+'</div>'}
 const TABS=[["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["ach","🎖","Достижения"],["me","👤","Профиль"]];
 function kFmt(n){n=Math.round(n);return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"K":""+n}
 function rankOf(l){const R=[[1,"Новичок"],[5,"Старатель"],[10,"Шахтёр"],[20,"Мастер-старатель"],[30,"Бригадир"],[45,"Капитан рудника"],[60,"Владыка руды"],[80,"Гномий король"],[100,"Легенда шахт"]];let a=R[0][1],nx=null;for(const[r,n]of R){if(l>=r)a=n;else{nx=n;break}}return{name:a,next:nx}}
@@ -3305,7 +3306,8 @@ auto(){
  }else{
   h+='<p class="tag">Шахта копает сама каждые 3 часа и присылает руду!</p>';
  }
- if(S.auto_next_price)h+='<button class="btn g" data-act="auto_upgrade">⬆️ Улучшить до ур. '+(S.auto_level+1)+' за '+S.auto_next_price+'</button>';
+ if(S.auto_mins_left===0)h+='<button class="btn g" data-act="auto_collect">⛏ Забрать добычу</button>';
+ if(S.auto_next_price)h+='<button class="btn g" data-act="auto_upgrade">⬆️ Улучшить до ур. '+(S.auto_level+1)+' за '+kFmt(S.auto_next_price)+'</button>';
  else h+='<p class="ok">🏆 Максимальный уровень!</p>';
  return h+'</div>'
 },
@@ -3772,6 +3774,24 @@ async def api_auto_upgrade(request):
     update_user(user["user_id"], **kwargs)
     return aio_web.json_response({"ok": True, "message": f"Автосборщик прокачан до уровня {lvl + 1}! Сбор раз в {HARVESTER_COOLDOWN_HOURS} часа."})
 
+async def api_auto_collect(request):
+    data = await request.json()
+    user, token = auth_body(request, data)
+    if not user:
+        return aio_web.json_response({"ok": False, "error": "Сессия истекла"}, status=403)
+    uid = user["user_id"]
+    lvl = user.get("auto_level") or 0
+    if lvl <= 0:
+        return aio_web.json_response({"ok": False, "error": "Сначала купи автосборщик в магазине"})
+    fresh = get_user(uid)
+    left = harvester_mins_left(fresh)
+    if left > 0:
+        return aio_web.json_response({"ok": False, "error": f"Сборщик ещё копает — осталось {left // 60} ч. {left % 60} мин."})
+    text = harvester_collect(uid)
+    if not text:
+        return aio_web.json_response({"ok": False, "error": "Пока нечего забирать"})
+    return aio_web.json_response({"ok": True, "message": text})
+
 async def api_promo(request):
     data = await request.json()
     user, token = auth_body(request, data)
@@ -4122,6 +4142,7 @@ def run_web():
     app.router.add_post("/api/buy", api_buy)
     app.router.add_post("/api/location", api_location)
     app.router.add_post("/api/auto_upgrade", api_auto_upgrade)
+    app.router.add_post("/api/auto_collect", api_auto_collect)
     app.router.add_post("/api/promo", api_promo)
     app.router.add_post("/api/transfer", api_transfer)
     app.router.add_post("/api/bank", api_bank)
