@@ -2994,7 +2994,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:6px 4px;text-align:left;
 @keyframes toastin{from{opacity:0;transform:translateX(-50%) translateY(-8px)}to{opacity:1;transform:translateX(-50%)}}
 nav{position:fixed;bottom:0;left:0;right:0;background:rgba(22,22,24,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;overflow-x:auto;overflow-y:hidden;padding:6px 4px;z-index:10;scrollbar-width:none;-ms-overflow-style:none;scroll-snap-type:x proximity}
 nav::-webkit-scrollbar{display:none}
-.tab{flex:none;width:58px;text-align:center;color:#888;font-size:10px;cursor:pointer;padding:6px 0;transition:color .2s;scroll-snap-align:center;border-radius:10px}
+.tab{flex:1 1 0;min-width:0;text-align:center;color:#888;font-size:10px;cursor:pointer;padding:6px 0;transition:color .2s;border-radius:10px}
 .tab .i{font-size:18px;display:block}
 .tab.active{color:#c6ff00;background:rgba(198,255,0,.10)}
 .page{display:none}.page.visible{display:block}
@@ -3035,7 +3035,7 @@ body{padding-bottom:84px}
 .card h3{font-size:15px;margin-bottom:6px}
 .btn{padding:13px;border-radius:15px;font-size:15px;margin-top:7px}
 .btn.big{padding:16px;font-size:18px;border-radius:16px;letter-spacing:.2px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:7px}
+html,body{max-width:100vw;overflow-x:hidden}.grid2>*,.ring>*,.pgrid>*{min-width:0}.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px;margin-top:7px}
 .grid2 .btn{margin-top:0}
 .grid2 .btn:nth-child(odd):last-child{grid-column:1/-1}
 .hero{margin:6px 10px 0}
@@ -3058,7 +3058,7 @@ input{padding:9px;margin-top:5px;font-size:14px}
 .hubrankxp i{display:block;height:100%;background:linear-gradient(90deg,#b9884f,#ffd9a0);border-radius:6px}
 .hubranknext{text-align:center;color:#8a7a66;font-size:12px}
 .hubchips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0 4px}
-.ring{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0 4px}
+.ring{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 4px}
 .ringbtn{position:relative;background:#1c1a24;border:1px solid #2c2838;border-radius:18px;padding:14px 4px 10px;text-align:center;cursor:pointer}
 .ringbtn:active{transform:scale(.96)}
 .ringbtn .ic{font-size:24px}
@@ -3074,10 +3074,10 @@ input{padding:9px;margin-top:5px;font-size:14px}
 .pname{font-size:19px;font-weight:800}
 .tbadge{display:inline-block;background:#4c1d95;color:#e9d5ff;font-size:11px;font-weight:700;border-radius:9px;padding:3px 8px;vertical-align:middle}
 .pchips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-.pxp{width:160px;height:6px;background:#262031;border-radius:5px;overflow:hidden}
+.pxp{max-width:160px;width:100%;height:6px;background:#262031;border-radius:5px;overflow:hidden}
 .pxp i{display:block;height:100%;background:linear-gradient(90deg,#a3e635,#c6ff00)}
 .preg{color:#8a7a8f;font-size:12px;margin-top:4px}
-.lvlromb{width:54px;height:54px;flex:0 0 54px;margin-left:auto;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;border-radius:10px;transform:rotate(45deg);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;box-shadow:0 2px 8px rgba(109,40,217,.4)}.lvlromb span{transform:rotate(-45deg)}.pgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.pgi{background:#1c1520;border:1px solid #2f2533;border-radius:10px;padding:10px 6px;text-align:center;cursor:pointer}.pgi .ic{font-size:20px}.pgi .lb{color:#8a7a8f;font-size:12px;margin-top:2px}
+.lvlromb{width:54px;height:54px;flex:0 0 54px;margin-left:auto;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;border-radius:10px;transform:rotate(45deg);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;box-shadow:0 2px 8px rgba(109,40,217,.4)}.lvlromb span{transform:rotate(-45deg)}.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pgi{background:#1c1520;border:1px solid #2f2533;border-radius:10px;padding:10px 6px;text-align:center;cursor:pointer}.pgi .ic{font-size:20px}.pgi .lb{color:#8a7a8f;font-size:12px;margin-top:2px}
 .discb{border:1px solid rgba(212,175,55,.55);background:linear-gradient(160deg,rgba(212,175,55,.10),rgba(0,0,0,.25));border-radius:14px;padding:10px 12px;margin:10px 0}
 .discb .dt{color:#d4af37;font-weight:700;font-size:13px}
 .discb .ds{color:#9a8fa5;font-size:12px;margin-top:3px}
@@ -3119,7 +3119,7 @@ function draw(){
  document.getElementById('lvl').textContent=S.level;
  if(document.getElementById('chg'))document.getElementById('chg').textContent=S.charges+'/'+S.charges_max;
  if(document.getElementById('xpbar'))document.getElementById('xpbar').style.width=Math.min(100,Math.round(S.xp/S.xp_needed*100))+'%';
- document.getElementById('nav').innerHTML=TABS.map(t=>'<div class="tab '+(t[0]===cur?'active':'')+'" data-tab="'+t[0]+'"><span class="i">'+t[1]+'</span>'+t[2]+'</div>').join('');var at=document.querySelector('#nav .tab.active');if(at)at.scrollIntoView({inline:'center',block:'nearest'});
+ document.getElementById('nav').innerHTML=TABS.map(t=>'<div class="tab '+(t[0]===cur?'active':'')+'" data-tab="'+t[0]+'"><span class="i">'+t[1]+'</span>'+t[2]+'</div>').join('');
  document.getElementById('content').innerHTML='<div class="page visible">'+(PAGES[cur]||function(){return ''})()+'</div>';
 }
 function go(t){cur=t;draw()}
@@ -3214,13 +3214,13 @@ function achRender(d){const el=document.getElementById('achbox');if(!el)return;
  h+='</div></div>';el.innerHTML=h}
 function loadAch(){api('ach').then(r=>achRender(r)).catch(()=>{const el=document.getElementById('achbox');if(el)el.innerHTML='<p class="tag">Ошибка сети</p>'})}
 function actAchClaim(){api('ach_claim').then(r=>{toast(r.message||'Готово');loadAch()}).catch(()=>{})}
-function pgridHtml(){const secs=[["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["top","🏆","Топ"]];
+function pgridHtml(){const secs=[["home","⛏","Добыча"],["bag","🎒","Рюкзак"],["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"]];
  return secs.map(s=>'<div class="pgi" data-tab="'+s[0]+'"><div class="ic">'+s[1]+'</div><div class="lb">'+s[2]+'</div></div>').join('')}
 function discPrice(p){p=+p||0;var d=S.disc||0;return d>0?Math.ceil(p*(100-d)/100):p}
 function discNum(p){p=+p||0;return Math.ceil(p*(100-(S.disc||0))/100)}
 function discCard(){var d=S.disc||0,j=S.jack||0;if(!d&&!j)return '';var h='<div class="discb">';if(j)h+='<div class="dt">💥 Джекпот! Скидка '+j+'% на следующую покупку</div>';if(d)h+='<div class="dt">🏷️ Скидка магазина: '+d+'%</div>';h+='<div class="ds">Скидка растёт с каждой покупкой — до 15%</div></div>';return h}
 function crystalsCard(){var c=S.cshop||[];if(!c.length)return '';var h='<div class="card"><h3>💎 Кристальный магазин</h3>';c.forEach(function(k){h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><b>'+k.name+'</b><small style="display:block;color:#8a7a8f">'+k.price+' 💎</small></div><button class="btn g" data-cbuy="'+k.key+'">Купить</button></div>'});return h+'</div>'}
-const TABS=[["home","⛏️","Добыча"],["bag","🎒","Рюкзак"],["chars","🧙","Герои"],["mines","🗺","Шахты"],["shop","🛒","Магазин"],["bank","🏦","Банк"],["pot","🧪","Зелья"],["exp","🧭","Поход"],["boss","🐉","Босс"],["forge","🔨","Кузня"],["pets","🐾","Питомцы"],["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["ach","🎖","Достижения"],["me","👤","Профиль"]];
+const TABS=[["tower","🗼","Башня"],["auto","🤖","Авто"],["quests","🎯","Задания"],["top","🏆","Топ"],["ach","🎖","Достижения"],["me","👤","Профиль"]];
 function kFmt(n){n=Math.round(n);return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"K":""+n}
 function rankOf(l){const R=[[1,"Новичок"],[5,"Старатель"],[10,"Шахтёр"],[20,"Мастер-старатель"],[30,"Бригадир"],[45,"Капитан рудника"],[60,"Владыка руды"],[80,"Гномий король"],[100,"Легенда шахт"]];let a=R[0][1],nx=null;for(const[r,n]of R){if(l>=r)a=n;else{nx=n;break}}return{name:a,next:nx}}
 const PAGES={
@@ -3402,7 +3402,7 @@ pets(){
  let h='<div class="card"><h3>🐾 Питомцы</h3><button class="btn g" onclick="doD3(\'pet_egg\')">🥚 Открыть яйцо (50 000)</button></div>';
  if(!S.eg.pets.length)return h+'<div class="card"><p class="tag">Питомцев нет — попробуй яйцо!</p></div>';
  S.eg.pets.forEach(p=>{
-  h+='<div class="item"><div class="ph">'+p.icon+'</div><div class="nm"><b>'+esc(p.name)+' ур. '+p.level+'</b><small>+'+p.bonus+'% '+p.stat+' • корм '+p.feed_cost+'</small></div><button class="btn b" style="width:auto;padding:8px 12px;margin:0" onclick="doD3(\'pet_feed\','+p.id+')">🍖</button></div>';
+  h+='<div class="item"><div class="ph">'+p.icon+'</div><div class="nm"><b>'+esc(p.name)+' ур. '+p.level+' '+'⭐'.repeat(p.stars||0)+'</b><small>+'+p.bonus+'% '+p.stat+' • корм '+p.feed_cost+' + '+esc(p.feed_ore||'руды')+'</small></div><button class="btn b" style="width:auto;padding:8px 12px;margin:0" onclick="doD3(\'pet_feed\','+p.id+')">🍖</button></div>';
  });
  return h
 },
@@ -3633,14 +3633,16 @@ def state_payload(user):
         "ach_done": len(_json_col(user, "achievements")),
     }
     conn = get_conn(); cur = conn.cursor()
-    cur.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ? ORDER BY id", (uid,))
+    cur.execute("SELECT id, pet_key, level, stars FROM pets WHERE user_id = ? ORDER BY id", (uid,))
     pets_rows = cur.fetchall(); conn.close()
     payload["eg"]["pets"] = [{"id": pid, "icon": PET_BY_KEY[k]["icon"], "name": PET_BY_KEY[k]["name"],
                               "level": lvl,
-                              "bonus": round(PET_BY_KEY[k]["base"] + lvl * PET_BY_KEY[k]["per_lvl"], 1),
+                              "stars": int(stars or 0),
+                              "bonus": round((PET_BY_KEY[k]["base"] + lvl * PET_BY_KEY[k]["per_lvl"]) * pet_star_mult(stars), 1),
                               "stat": STAT_NAMES[PET_BY_KEY[k]["stat"]],
-                              "feed_cost": pet_feed_cost(lvl)}
-                             for pid, k, lvl in pets_rows if k in PET_BY_KEY]
+                              "feed_cost": pet_feed_cost(lvl),
+                              "feed_ore": ORES[PET_FEED_ORE.get(k, ("stone", 5))[0]]["name"] + " ×" + str(PET_FEED_ORE.get(k, ("stone", 5))[1] + lvl // 2)}
+                             for pid, k, lvl, stars in pets_rows if k in PET_BY_KEY]
     return payload
 
 async def api_state(request):
@@ -4795,6 +4797,24 @@ PETS = [
 PET_BY_KEY = {p["key"]: p for p in PETS}
 PET_EGG_PRICE = 50000
 PET_MAX_LVL = 20
+PET_MAX_STARS = 5
+PET_STAR_BONUS = 0.25  # +25% к бонусу питомца за каждую звезду
+# руда для кормления по редкости питомца
+PET_FEED_ORE = {
+    "hamster": ("stone", 5), "turtle": ("stone", 5),
+    "falcon": ("stone", 10),
+    "wolf": ("copper", 15), "fox": ("copper", 15),
+    "bear": ("iron", 20),
+    "dragon": ("mithril", 30),
+    "serpent": ("ruby", 40),
+}
+
+def pet_stars_str(stars):
+    stars = int(stars or 0)
+    return "⭐" * stars if stars > 0 else ""
+
+def pet_star_mult(stars):
+    return 1.0 + PET_STAR_BONUS * int(stars or 0)
 
 def pet_feed_cost(lvl):
     return 15000 + lvl * 7500
@@ -4803,7 +4823,8 @@ def pet_bonus(pet):
     p = PET_BY_KEY.get(pet["pet_key"])
     if not p:
         return 0.0, ""
-    return p["base"] + pet["level"] * p["per_lvl"], p["stat"]
+    b = p["base"] + pet["level"] * p["per_lvl"]
+    return b * pet_star_mult(pet.get("stars", 0) or 0), p["stat"]
 
 # --- Башня глубин ---
 TOWER_CD_SEC = 600
@@ -4866,6 +4887,10 @@ def _eg_migrate():
         conn.execute("""CREATE TABLE IF NOT EXISTS pets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER, pet_key TEXT, level INTEGER DEFAULT 1)""")
+        try:
+            conn.execute("ALTER TABLE pets ADD COLUMN stars INTEGER DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
         for col, typ in [("artifacts", "TEXT"), ("achievements", "TEXT"),
                          ("tower_floor", "INTEGER DEFAULT 1"), ("tower_last", "TEXT"),
                          ("streak_count", "INTEGER DEFAULT 0"), ("streak_last", "TEXT"),
@@ -4898,11 +4923,11 @@ def eg_passives(user):
                 pv[k] = pv.get(k, 0) + v
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("SELECT pet_key, level FROM pets WHERE user_id = ?", (user["user_id"],))
-    for pet_key, lvl in cur.fetchall():
+    cur.execute("SELECT pet_key, level, stars FROM pets WHERE user_id = ?", (user["user_id"],))
+    for pet_key, lvl, stars in cur.fetchall():
         p = PET_BY_KEY.get(pet_key)
         if p:
-            pv[p["stat"]] = pv.get(p["stat"], 0) + p["base"] + (lvl or 1) * p["per_lvl"]
+            pv[p["stat"]] = pv.get(p["stat"], 0) + (p["base"] + (lvl or 1) * p["per_lvl"]) * pet_star_mult(stars)
     conn.close()
     return pv
 
@@ -5118,7 +5143,7 @@ def forge_craft(user_id, idx):
 def pets_text(user_id):
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ? ORDER BY id", (user_id,))
+    cur.execute("SELECT id, pet_key, level, stars FROM pets WHERE user_id = ? ORDER BY id", (user_id,))
     rows = cur.fetchall()
     conn.close()
     pv = eg_passives(get_user(user_id))
@@ -5126,12 +5151,15 @@ def pets_text(user_id):
             "Питомцы дают постоянные бонусы и работают все одновременно. Кормление качает их до ур. 20.\n")
     if not rows:
         text += "\nПитомцев нет — открой яйцо «🥚 Яйцо» за 50 000 монет!"
-    for pid, key, lvl in rows:
+    for pid, key, lvl, stars in rows:
         p = PET_BY_KEY.get(key)
         if not p:
             continue
-        b, stat = p["base"] + lvl * p["per_lvl"], p["stat"]
-        text += f"\n{p['icon']} {p['name']} — ур. {lvl} | +{b:g}% {STAT_NAMES[stat]}\n   🍖 Корм: {pet_feed_cost(lvl)} монет + руда"
+        b, stat = (p["base"] + lvl * p["per_lvl"]) * pet_star_mult(stars), p["stat"]
+        okey, obase = PET_FEED_ORE.get(key, ("stone", 5))
+        st = pet_stars_str(stars)
+        text += (f"\n{p['icon']} {p['name']} {st} — ур. {lvl} | +{b:g}% {STAT_NAMES[stat]}"
+                 f"\n   🍖 Корм: {pet_feed_cost(lvl)} монет + {ORES[okey]['name']} ×{obase + lvl // 2}")
     if pv:
         text += "\n\nСуммарно от питомцев и артефактов: " + " ".join(f"+{v:g}% {STAT_NAMES[k]}" for k, v in pv.items() if v)
     return text
@@ -5151,14 +5179,31 @@ def pet_egg(user_id):
             break
     with db_lock:
         conn = get_conn()
-        conn.execute("INSERT INTO pets (user_id, pet_key, level) VALUES (?, ?, 1)",
-                     (user_id, chosen["key"]))
+        cur = conn.cursor()
+        cur.execute("SELECT id, stars FROM pets WHERE user_id = ? AND pet_key = ?", (user_id, chosen["key"]))
+        row = cur.fetchone()
+        if row:
+            st = (row[1] or 0)
+            if st < PET_MAX_STARS:
+                conn.execute("UPDATE pets SET stars = stars + 1 WHERE id = ?", (row[0],))
+                dup_msg = (f"\n🔁 {chosen['name']} уже был у тебя — звезда повышена! "
+                           f"Теперь {pet_stars_str(st + 1)} ({st + 1}/{PET_MAX_STARS})\n"
+                           f"Бонус питомца вырос: каждая звезда = +{int(PET_STAR_BONUS * 100)}% к его бонусу\n💎 +1 кристалл")
+            else:
+                dup_msg = f"\n🔁 {chosen['name']} уже с максимальными звёздами — дубликат конвертирован\n💎 +1 кристалл"
+            crystals_add(user_id, 1)
+        else:
+            conn.execute("INSERT INTO pets (user_id, pet_key, level, stars) VALUES (?, ?, 1, 0)",
+                         (user_id, chosen["key"]))
+            dup_msg = ""
         conn.commit()
         conn.close()
     update_user(user_id, balance=user["balance"] - PET_EGG_PRICE)
     text = (f"🥚 Яйцо треснуло...\n{chosen['icon']} Из него вылез {chosen['name']}!\n"
             f"Бонус: +{chosen['base']:g}% {STAT_NAMES[chosen['stat']]} (растёт с уровнем)\n"
             f"💰 Потрачено: {PET_EGG_PRICE} монет")
+    if dup_msg:
+        text += dup_msg
     fresh = achievement_check(user_id)
     for ach in fresh:
         text += f"\n🏆 Достижение: {ach['name']} (+{ach['reward']} монет)"
@@ -5170,32 +5215,38 @@ def pet_feed(user_id, pet_id):
         return None
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("SELECT id, pet_key, level FROM pets WHERE id = ? AND user_id = ?", (pet_id, user_id))
+    cur.execute("SELECT id, pet_key, level, stars FROM pets WHERE id = ? AND user_id = ?", (pet_id, user_id))
     row = cur.fetchone()
     conn.close()
     if not row:
         return None, "Такого питомца у тебя нет."
-    pid, key, lvl = row
+    pid, key, lvl, stars = row
     p = PET_BY_KEY.get(key)
     if not p:
         return None, "Ошибка данных питомца."
     if lvl >= PET_MAX_LVL:
         return None, f"{p['icon']} {p['name']} уже максимального уровня ({PET_MAX_LVL})!"
+    ore_key, ore_base = PET_FEED_ORE.get(key, ("stone", 5))
     cost_coins = pet_feed_cost(lvl)
-    cost_ore = 3 + lvl // 2
+    cost_ore = ore_base + lvl // 2
+    have_ore = int(user.get(f"ore_{ore_key}", 0) or 0)
     if user["balance"] < cost_coins:
         return None, f"Не хватает монет на корм: нужно {cost_coins}."
-    if int(user.get("ore_stone", 0) or 0) < cost_ore:
-        return None, f"Не хватает 🪨 камня на корм: нужно {cost_ore} шт."
-    update_user(user_id, balance=user["balance"] - cost_coins, ore_stone=int(user.get("ore_stone", 0) or 0) - cost_ore)
+    if have_ore < cost_ore:
+        return None, (f"Не хватает руды на корм: {ORES[ore_key]['name']} ×{cost_ore} "
+                      f"(у тебя {have_ore}). Добычай в шахте!")
+    update_user(user_id, balance=user["balance"] - cost_coins, **{f"ore_{ore_key}": have_ore - cost_ore})
     with db_lock:
         conn = get_conn()
         conn.execute("UPDATE pets SET level = level + 1 WHERE id = ?", (pid,))
         conn.commit()
         conn.close()
-    new_b = p["base"] + (lvl + 1) * p["per_lvl"]
+    new_b = (p["base"] + (lvl + 1) * p["per_lvl"]) * pet_star_mult(stars)
+    star_up = ""
+    if new_b:
+        star_up = f"\nЗвёзды: {pet_stars_str(stars)} (+{int(PET_STAR_BONUS * (stars or 0) * 100)}% к бонусу)"
     return True, (f"🍖 {p['icon']} {p['name']} накормлен! Уровень {lvl} → {lvl + 1}\n"
-                  f"Бонус теперь: +{new_b:g}% {STAT_NAMES[p['stat']]}")
+                  f"Бонус теперь: +{new_b:g}% {STAT_NAMES[p['stat']]}{star_up}")
 
 # --- Башня глубин ---
 def tower_text(user_id):
@@ -5305,14 +5356,14 @@ def forge_keyboard():
 def pets_keyboard(user_id):
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("SELECT id, pet_key, level FROM pets WHERE user_id = ?", (user_id,))
+    cur.execute("SELECT id, pet_key, level, stars FROM pets WHERE user_id = ?", (user_id,))
     rows_db = cur.fetchall()
     conn.close()
     rows = [[KeyboardButton(text="🥚 Открыть яйцо (50 000)")]]
-    for pid, key, lvl in rows_db:
+    for pid, key, lvl, stars in rows_db:
         p = PET_BY_KEY.get(key)
         if p:
-            rows.append([KeyboardButton(text=f"🍖 Кормить {p['icon']} {p['name']}")])
+            rows.append([KeyboardButton(text=f"🍖 Кормить {p['icon']} {p['name']} {pet_stars_str(stars)}")])
     rows.append([KeyboardButton(text="🔙 Назад")])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
@@ -5394,12 +5445,12 @@ async def pets_handler(message: Message):
     global PET_FEED_BTNS
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("SELECT id, pet_key FROM pets WHERE user_id = ?", (user["user_id"],))
+    cur.execute("SELECT id, pet_key, stars FROM pets WHERE user_id = ?", (user["user_id"],))
     PET_FEED_BTNS[user["user_id"]] = {}
-    for pid, key in cur.fetchall():
+    for pid, key, stars in cur.fetchall():
         p = PET_BY_KEY.get(key)
         if p:
-            PET_FEED_BTNS[user["user_id"]][f"🍖 Кормить {p['icon']} {p['name']}"] = pid
+            PET_FEED_BTNS[user["user_id"]][f"🍖 Кормить {p['icon']} {p['name']} {pet_stars_str(stars)}"] = pid
     conn.close()
     await message.answer(pets_text(user["user_id"]), reply_markup=pets_keyboard(user["user_id"]))
 
